@@ -236,7 +236,7 @@ test("getEventDetail falls back to the cached event position when an id is regen
   }
 });
 
-test("replay event locators retain the session context required by detail parsing", () => {
+test("focused detail and analysis reuse session context and read the analysis window only once", () => {
   const routes = freshRoutes();
   const dir = makeTempDir();
   const file = path.join(dir, "events.jsonl");
@@ -257,20 +257,24 @@ test("replay event locators retain the session context required by detail parsin
     }],
   });
 
+  let parsed = 0;
   routes.init({
     parsers: {
-      parseCodexLineToEvent: (obj, context) => ({
-        time: obj.timestamp,
-        sessionId: context.sessionId,
-        model: context.model,
-        cwd: context.cwd,
-        sessionTitle: context.sessionTitle,
-        sourceFile: context.sourceFile,
-        sourceType: "codex",
-        callType: "Agent",
-        content: obj.content,
-        summary: obj.content,
-      }),
+      parseCodexLineToEvent: (obj, context) => {
+        parsed++;
+        return {
+          time: obj.timestamp,
+          sessionId: context.sessionId,
+          model: context.model,
+          cwd: context.cwd,
+          sessionTitle: context.sessionTitle,
+          sourceFile: context.sourceFile,
+          sourceType: "codex",
+          callType: "Agent",
+          content: obj.content,
+          summary: obj.content,
+        };
+      },
     },
     applyEventSessionMetaCore: ObserverCore.applyEventSessionMeta,
     mergeSessionMetaRecordsCore: ObserverCore.mergeSessionMetaRecords,
@@ -283,6 +287,8 @@ test("replay event locators retain the session context required by detail parsin
     summaryStore: {
       getSummary: () => summary,
       getLastSummary: () => summary,
+      resolveSessionIdentifier: (id) => id === "alias" ? "sess-context" : id,
+      getSourceFilesForSession: () => records,
     },
     sourceFileRecordsProvider: () => records,
   });
@@ -294,6 +300,10 @@ test("replay event locators retain the session context required by detail parsin
   assert.equal(detail.model, "gpt-context");
   assert.equal(detail.cwd, "/tmp/context-project");
   assert.equal(detail.sessionTitle, "Context session");
+  parsed = 0;
+  assert.ok(routes.querySessionAnalysis("alias"));
+  assert.equal(parsed, 1);
+  assert.equal(routes.querySessionAnalysis("missing"), null);
 });
 
 test("session annotations and comparisons use compact summaries", () => {

@@ -973,9 +973,6 @@ function ingestJsonlLine(summary, line, context, deps, locator = {}) {
   if (!line) return;
   summary.totalLines += 1;
   try {
-    const sourceLine = context?.compactContent
-      ? compactLargeJsonlLine(line, { maxValueLength: context.contentLimit || 800 })
-      : line;
     let obj;
     if (locator.truncated) {
       try { obj = readCompactJsonRecord(deps.file, locator.byteOffset, locator.byteLength, { stringLimit: 800 }).value; }
@@ -984,7 +981,9 @@ function ingestJsonlLine(summary, line, context, deps, locator = {}) {
         ingestEvent(summary, makeTruncatedLineEvent(line, { ...context, sourceType: deps.sourceType }, locator));
         return;
       }
-    } else obj = JSON.parse(sourceLine);
+    } else {
+      obj = JSON.parse(context?.compactContent ? compactLargeJsonlLine(line, { maxValueLength: context.contentLimit || 800 }) : line);
+    }
     const events = callParser(deps.parser, obj, context);
     for (const event of events) {
       if (!event.sourceFile) event.sourceFile = deps.file;

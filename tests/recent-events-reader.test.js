@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { queryRecentEvents } = require("../server/recent-events-reader");
+const { queryRecentEvents, lookupEventLocator, resolveEventLocator, clearLocatorCache } = require("../server/recent-events-reader");
 const { parseCodexLineToEvent } = require("../shared/observer-core");
 
 function makeTempDir() {
@@ -34,6 +34,24 @@ const parser = {
     sourceType: "codex",
   }),
 };
+
+test("a complete scan caches detail locators only for the returned page", (t) => {
+  const dir = makeTempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "page.jsonl");
+  const now = Date.now();
+  writeJsonl(file, Array.from({ length: 24 }, (_, i) => ({
+    time: new Date(now + i * 1000).toISOString(), sessionId: "page", content: String(i),
+  })), now);
+  const options = { files: [file], parsers: [parser], filters: { order: "asc" } };
+  const all = queryRecentEvents({ ...options, limit: 24 }).events;
+  clearLocatorCache();
+  const page = queryRecentEvents({ ...options, limit: 2 }).events;
+  assert.equal(page.length, 2);
+  assert.ok(lookupEventLocator(page[0].eventId));
+  assert.equal(lookupEventLocator(all.at(-1).eventId), null);
+  assert.equal(resolveEventLocator(all.at(-1).eventId, [file]).sourceFile, file);
+});
 
 test("reverse recent reads keep child events out of the parent session", (t) => {
   const dir = makeTempDir();

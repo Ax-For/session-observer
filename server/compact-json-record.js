@@ -1,6 +1,8 @@
 const fs = require("node:fs");
 const { parser } = require("stream-json");
 const { isDshCompressed, readDshBytes } = require("./zstd-frames");
+const BINARY_KEY = /^(data|encrypted_content|image_url)$/;
+const NON_BASE64_BYTE = /[^A-Za-z0-9+/=]/;
 
 // Decode metadata after large image/tool payloads without packing those strings.
 function createCompactJsonDecoder(options = {}) {
@@ -16,6 +18,7 @@ function createCompactJsonDecoder(options = {}) {
   let nodes = 0;
   let truncated = false;
   let textTruncated = false;
+  let insideBinaryBody = false;
   let error;
   const decoder = parser({ packValues: false, streamValues: true });
   const nextPath = () => {
@@ -49,7 +52,7 @@ function createCompactJsonDecoder(options = {}) {
     } else if (name === "stringChunk" || name === "numberChunk") {
       scalarLength += value.length;
       if (scalarKind === "startString") options.onString?.(scalarPath, value, "chunk");
-      const binary = /^(data|encrypted_content|image_url)$/.test(stack.at(-1)?.key || "");
+      const binary = BINARY_KEY.test(stack.at(-1)?.key || "");
       const limit = scalarKind === "startKey" ? 256 : scalarKind === "startNumber" ? 128 : binary ? 128 : stringLimit;
       if (scalarKind !== "startString" && scalarLength > limit) throw new Error("JSON key or number exceeds the parser budget");
       const portion = value.slice(0, Math.max(0, Math.min(limit - scalar.length, scalarKind === "startString" ? retainedLimit - retained : limit)));
@@ -62,7 +65,7 @@ function createCompactJsonDecoder(options = {}) {
       options.onString?.(scalarPath, "", "end");
       const shortened = scalar.length < scalarLength;
       truncated ||= shortened;
-      textTruncated ||= shortened && !/^(data|encrypted_content|image_url)$/.test(stack.at(-1)?.key || "");
+      textTruncated ||= shortened && !BINARY_KEY.test(stack.at(-1)?.key || "");
       attach(shortened ? `${scalar}\n[content truncated: ${scalarLength} characters]` : scalar);
       scalarKind = "";
     } else if (name === "endNumber") {
@@ -72,8 +75,17 @@ function createCompactJsonDecoder(options = {}) {
     } else if (["trueValue", "falseValue", "nullValue"].includes(name)) attach(value);
   });
   function write(chunk) {
+    // Inside a binary JSON string, plain base64 bytes cannot close the string
+    // or start an escape. Keep its exact length without allocating token objects.
+    if (insideBinaryBody && Buffer.isBuffer(chunk) && !NON_BASE64_BYTE.test(chunk.toString("latin1"))) {
+      scalarLength += chunk.length;
+      return;
+    }
     decoder.write(chunk);
     if (decoder.errored || error) throw decoder.errored || error;
+    insideBinaryBody = !options.onString && scalarKind === "startString" && scalar.length >= 128
+      && BINARY_KEY.test(stack.at(-1)?.key || "") && Buffer.isBuffer(chunk) && chunk.length >= 8
+      && !NON_BASE64_BYTE.test(chunk.toString("latin1", chunk.length - 8));
   }
   function finish() {
     decoder.end("\n");

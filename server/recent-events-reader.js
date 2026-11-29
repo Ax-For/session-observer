@@ -325,16 +325,13 @@ function queryRecentEvents(options = {}) {
           if (event.id != null) indexed.id = event.id;
           if (!eventMatchesModeCore(indexed, filters.mode)) return;
           if (!eventMatchesFiltersCore(indexed, filters)) return;
-          rememberLocator(indexed);
           retain(indexed);
           if (scanBackwards && fileEvents.length > pageEnd) return false;
           return undefined;
         }
 
-        const sourceLine = context.compactContent
-          ? compactLargeJsonlLine(line, { maxValueLength: context.contentLimit || 800 })
-          : line;
-        const obj = compactRecord?.value || JSON.parse(sourceLine);
+        const obj = compactRecord?.value || JSON.parse(context.compactContent
+          ? compactLargeJsonlLine(line, { maxValueLength: context.contentLimit || 800 }) : line);
         const parsedEvents = callParser(parser, obj, context);
         parsedEvents.forEach((event, eventIndex) => {
           if (compactRecord?.truncated) event.contentTruncated = true;
@@ -351,7 +348,6 @@ function queryRecentEvents(options = {}) {
           if (event.id != null) indexed.id = event.id;
           if (!eventMatchesModeCore(indexed, filters.mode)) return;
           if (!eventMatchesFiltersCore(query ? event : indexed, filters)) return;
-          rememberLocator(indexed);
           retain(indexed);
         });
       } catch {
@@ -383,6 +379,7 @@ function queryRecentEvents(options = {}) {
   sortEvents(candidates, order);
   ObserverCore.dedupeEvents(candidates, { inPlace: true });
   const events = candidates.slice(offset, pageEnd);
+  for (const event of events) rememberLocator(event);
   const hasMore = candidates.length > pageEnd || stoppedEarly;
   return {
     events,

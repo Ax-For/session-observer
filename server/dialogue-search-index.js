@@ -76,6 +76,8 @@ function createDialogueSearchIndex(options = {}) {
     let rows = 0;
     const insertMessage = connection.prepare("INSERT OR REPLACE INTO messages(id,file,session_id,time,platform,model,cwd,call_type,extra,title,source_line) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
     const insertChunk = connection.prepare("INSERT INTO chunks VALUES(?,?,?,?)");
+    const deleteMessage = connection.prepare("DELETE FROM messages WHERE id=?");
+    const setLength = connection.prepare("UPDATE messages SET length=? WHERE id=?");
     connection.exec("BEGIN IMMEDIATE");
     try {
       if (!append) connection.prepare("DELETE FROM messages WHERE file=?").run(record.file);
@@ -84,9 +86,14 @@ function createDialogueSearchIndex(options = {}) {
         lineNumber = number;
         if (!line.trim()) return;
         let obj;
+        let textTruncated = false;
         let events;
         try {
-          obj = locator.truncated ? readCompactJsonRecord(record.file, locator.byteOffset, locator.byteLength, { stringLimit: 2048 }).value : JSON.parse(line);
+          if (locator.truncated) {
+            const compact = readCompactJsonRecord(record.file, locator.byteOffset, locator.byteLength, { stringLimit: 2048 });
+            obj = compact.value;
+            textTruncated = compact.textTruncated;
+          } else obj = JSON.parse(line);
           const parsed = parser(obj, context);
           events = (Array.isArray(parsed) ? parsed : [parsed]).filter(Boolean);
         } catch { skipped += 1; return; }
@@ -112,15 +119,15 @@ function createDialogueSearchIndex(options = {}) {
                 position += CHUNK_SIZE;
               }
             };
-            streamDialogueText(record.file, locator, obj, event.content || event.summary, emit, event);
+            streamDialogueText(record.file, { ...locator, truncated: textTruncated }, obj, event.content || event.summary, emit, event);
             if (pending) insertChunk.run(id, position, Buffer.from(pending, "utf16le"), pending.toLowerCase());
             const hash = digest.digest("hex");
             const previousDialogue = context.previousDialogue;
             const mirror = adapter.key === "codex" && previousDialogue?.hash === hash && previousDialogue.role === event.callType
               && previousDialogue.extra !== event.extra && Math.abs(Date.parse(previousDialogue.time) - Date.parse(event.time)) <= 2000;
-            if (!length || mirror) connection.prepare("DELETE FROM messages WHERE id=?").run(id);
+            if (!length || mirror) deleteMessage.run(id);
             else {
-              connection.prepare("UPDATE messages SET length=? WHERE id=?").run(length, id);
+              setLength.run(length, id);
               context.previousDialogue = { hash, role: event.callType, extra: event.extra, time: event.time };
               rows += 1;
             }

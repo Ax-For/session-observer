@@ -171,3 +171,19 @@ test("readJsonlLineAtOffset refuses records larger than the detail byte limit", 
   assert.equal(readJsonlLineAtOffset(file, 0, 128), "");
   assert.equal(readJsonlLineAtOffset(file, 0, 2048), "x".repeat(1024));
 });
+
+test("forward and reverse scans agree on bounded prefixes, blank lines, CRLF and a partial tail", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "observer-line-prefix-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "lines.jsonl");
+  const rows = ["a".repeat(65535), "", "前缀" + "x".repeat(310000), "b".repeat(65536), "结束"];
+  const complete = rows.join("\r\n") + "\r\n";
+  fs.writeFileSync(file, complete + "unfinished".repeat(19000));
+  for (const endOffset of [fs.statSync(file).size, Buffer.byteLength(complete) - 2, 65537]) {
+    const options = { maxLineBytes: 13, endOffset };
+    const forward = [], reverse = [];
+    forEachCompleteJsonlLine(file, (line, number, locator) => forward.push({ line, number, locator }), options);
+    forEachCompleteJsonlLineReverse(file, (line, number, locator) => reverse.push({ line, number, locator }), options);
+    assert.deepEqual(reverse.reverse(), forward);
+  }
+});

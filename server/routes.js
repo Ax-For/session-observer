@@ -100,11 +100,16 @@ function parseRequestFilters(searchParams) {
 /**
  * Query session events directly (for focused session view).
  */
-function querySessionEventsDirect(filters, records) {
+function sessionReadContext(sessionId, records) {
   const threadMeta = loadThreadMeta();
   const summary = getSummaryForRecords(records, threadMeta);
-  const resolvedSessionId = _deps.summaryStore.resolveSessionIdentifier(filters.sessionId, { files: records });
+  const resolvedSessionId = _deps.summaryStore.resolveSessionIdentifier(sessionId, { files: records });
   const files = _deps.summaryStore.getSourceFilesForSession(resolvedSessionId, { files: records });
+  return { threadMeta, summary, resolvedSessionId, files };
+}
+
+function querySessionEventsDirect(filters, records, context = sessionReadContext(filters.sessionId, records)) {
+  const { threadMeta, summary, resolvedSessionId, files } = context;
   const sessionFilters = {
     ...filters,
     sessionId: resolvedSessionId,
@@ -254,7 +259,7 @@ function getDialogueBody(eventId, options = {}) {
   const records = listSourceFileRecords();
   const locator = recentEventsReader.resolveEventLocator(eventId, records);
   if (!locator || !locator.sourceLength) throw new Error("Dialogue not found; reload the session");
-  const obj = readCompactJsonRecord(locator.sourceFile, locator.sourceOffset, locator.sourceLength, { stringLimit: 2048 }).value;
+  const { value: obj, textTruncated } = readCompactJsonRecord(locator.sourceFile, locator.sourceOffset, locator.sourceLength, { stringLimit: 2048 });
   const { parser, adapter } = fsScanner.resolveParserForFile(locator.sourceFile, _deps.parsers);
   const parsed = parser(obj, { sessionId: locator.sessionId, sourceFile: locator.sourceFile, sourceType: adapter.key, compactContent: true });
   const event = (Array.isArray(parsed) ? parsed : [parsed])[locator.lineEventIndex || 0];
@@ -265,7 +270,7 @@ function getDialogueBody(eventId, options = {}) {
   const limit = Math.max(1, Math.min(65536, Number(options.limit) || 65536));
   let totalLength = 0;
   let content = "";
-  streamDialogueText(locator.sourceFile, { byteOffset: locator.sourceOffset, byteLength: locator.sourceLength, truncated: true }, obj, event.content, (text) => {
+  streamDialogueText(locator.sourceFile, { byteOffset: locator.sourceOffset, byteLength: locator.sourceLength, truncated: textTruncated }, obj, event.content, (text) => {
     const start = totalLength;
     totalLength += text.length;
     if (totalLength > offset && start < offset + limit) content += text.slice(Math.max(0, offset - start), Math.max(0, offset + limit - start));
@@ -381,19 +386,17 @@ function querySessionComparison(leftId, rightId) {
   };
 }
 
-function querySessionReplay(sessionId, limitValue, callId = "") {
+function readSessionWindow(sessionId, limit) {
   const records = listSourceFileRecords();
-  const summary = getSummaryForRecords(records);
-  const resolvedSessionId = _deps.summaryStore.resolveSessionIdentifier(sessionId, { files: records });
-  const session = summary.sessions.groups.find((item) => item.sessionId === resolvedSessionId);
+  const context = sessionReadContext(sessionId, records);
+  const session = context.summary.sessions.groups.find((item) => item.sessionId === context.resolvedSessionId);
   if (!session) return null;
-  const limit = Math.min(config.MAX_PAGE_SIZE, Math.max(50, Number(limitValue) || 500));
   const filters = {
     mode: "raw",
     platform: "",
     model: "",
     type: "",
-    sessionId: resolvedSessionId,
+    sessionId: session.sessionId,
     quickFilter: "all",
     tokenThreshold: 0,
     query: "",
@@ -405,9 +408,17 @@ function querySessionReplay(sessionId, limitValue, callId = "") {
     includeSummary: false,
     forceForward: true,
   };
-  const payload = querySessionEventsDirect(filters, records);
+  const payload = querySessionEventsDirect(filters, records, context);
+  return { session, payload, records, filters, context };
+}
+
+function querySessionReplay(sessionId, limitValue, callId = "") {
+  const limit = Math.min(config.MAX_PAGE_SIZE, Math.max(50, Number(limitValue) || 500));
+  const window = readSessionWindow(sessionId, limit);
+  if (!window) return null;
+  const { session, payload, records, filters, context } = window;
   const included = payload.events.some((event) => event.callId === callId && event.callType === "Tool_Call");
-  const focused = callId && !included ? querySessionEventsDirect({ ...filters, callId, limit: 8 }, records).events : [];
+  const focused = callId && !included ? querySessionEventsDirect({ ...filters, callId, limit: 8 }, records, context).events : [];
   const ids = new Set(payload.events.map((event) => event.eventId));
   const extra = focused.filter((event) => !ids.has(event.eventId));
   return {
@@ -419,14 +430,15 @@ function querySessionReplay(sessionId, limitValue, callId = "") {
 }
 
 function querySessionAnalysis(sessionId) {
-  const payload = querySessionReplay(sessionId, 1000);
-  if (!payload) return null;
-  const records = listSourceFileRecords();
-  const summary = _deps.summaryStore.getLastSummary();
-  const events = querySessionEventsDirect({ mode: "raw", sessionId: payload.session.sessionId, order: "desc", offset: 0,
-    limit: 1000, query: "", quickFilter: "all", includeSummary: false, forceForward: true }, records);
-  return { ...analyzeTurns(events.events), hasEarlierEvents: events.page.hasMore,
-    relations: agentRelations(summary.sessions.groups, payload.session.sessionId), git: gitEvidence(payload.session) };
+  const window = readSessionWindow(sessionId, 1000);
+  if (!window) return null;
+  const { session, payload, context } = window;
+  return {
+    ...analyzeTurns(payload.events),
+    hasEarlierEvents: payload.page.hasMore,
+    relations: agentRelations(context.summary.sessions.groups, session.sessionId),
+    git: gitEvidence(session),
+  };
 }
 
 /**

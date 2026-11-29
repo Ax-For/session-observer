@@ -4,7 +4,23 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { readCompactJsonRecord } = require("../server/compact-json-record");
+const { readCompactJsonRecord, createCompactJsonDecoder } = require("../server/compact-json-record");
+
+test("skipped base64 chunks retain exact lengths, escape validation and following fields", () => {
+  function decode(chunks, options) {
+    const decoder = createCompactJsonDecoder(options);
+    try {
+      for (const chunk of chunks) decoder.write(Buffer.from(chunk));
+      return decoder.finish();
+    } finally { decoder.close(); }
+  }
+  const prefix = '{"data":"' + "A".repeat(400);
+  const body = "aB12+/=".repeat(1000);
+  const chunks = [prefix, body, '\\u0041', body, '","text":"正文","tokens":42}'];
+  assert.deepEqual(decode(chunks), decode(chunks, { onString() {} }));
+  assert.throws(() => decode([prefix, body, '\n', '"}']));
+  assert.throws(() => decode([prefix + '\\', body, '"}']));
+});
 
 function fixture(t, text) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "observer-large-record-"));

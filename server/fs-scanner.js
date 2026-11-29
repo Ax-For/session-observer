@@ -212,28 +212,40 @@ function forEachCompleteJsonlLine(file, onLine, options = {}) {
     : startOffset;
   const maxLineBytes = Number(options.maxLineBytes) || 0;
 
+  let prefix = Buffer.alloc(0);
   const pushSegment = (segment) => {
     if (!segment.length) return;
-    if (maxLineBytes > 0 && partsLength + segment.length > maxLineBytes) {
-      const remaining = Math.max(0, maxLineBytes - partsLength);
-      if (remaining > 0) {
-        parts.push(Buffer.from(segment.subarray(0, remaining)));
-        partsLength += remaining;
+    if (maxLineBytes > 0) {
+      const keep = Math.min(segment.length, maxLineBytes - partsLength);
+      const required = partsLength + keep;
+      if (prefix.length < required) {
+        const next = Buffer.allocUnsafe(Math.min(maxLineBytes, Math.max(required, prefix.length * 2)));
+        prefix.copy(next, 0, 0, partsLength);
+        prefix = next;
       }
-      truncatedBytes += segment.length - remaining;
-      return;
+      segment.copy(prefix, partsLength, 0, keep);
+      partsLength = required;
+      truncatedBytes += segment.length - keep;
+    } else {
+      parts.push(Buffer.from(segment));
+      partsLength += segment.length;
     }
-    parts.push(Buffer.from(segment));
-    partsLength += segment.length;
   };
 
-  const emitLine = () => {
-    const line = parts.length ? Buffer.concat(parts).toString("utf8").replace(/\r$/, "") : "";
-    const byteLength = partsLength + truncatedBytes;
+  const retainedBytes = () => maxLineBytes > 0 ? prefix.subarray(0, partsLength) : Buffer.concat(parts, partsLength);
+
+  const emitLine = (lastSegment) => {
+    const byteLength = partsLength + truncatedBytes + lastSegment.length;
+    let bytes = maxLineBytes > 0 ? lastSegment.subarray(0, maxLineBytes) : lastSegment;
+    if (partsLength) {
+      pushSegment(lastSegment);
+      bytes = retainedBytes();
+    }
+    const line = bytes.toString("utf8").replace(/\r$/, "");
     const keepGoing = onLine(line, lineNumber, {
       byteOffset: lineByteOffset,
       byteLength,
-      truncated: truncatedBytes > 0,
+      truncated: bytes.length < byteLength,
     });
     result.lineCount = lineNumber;
     result.endedWithNewline = true;
@@ -268,11 +280,8 @@ function forEachCompleteJsonlLine(file, onLine, options = {}) {
     for (const buffer of chunks) {
       const bytesRead = buffer.length;
       let segmentStart = 0;
-      for (let index = 0; index < bytesRead; index += 1) {
-        if (buffer[index] !== 10) continue;
-
-        pushSegment(buffer.subarray(segmentStart, index));
-        const keepGoing = emitLine();
+      for (let index = buffer.indexOf(10); index !== -1; index = buffer.indexOf(10, segmentStart)) {
+        const keepGoing = emitLine(buffer.subarray(segmentStart, index));
         segmentStart = index + 1;
         lineByteOffset = byteOffset + segmentStart;
         if (keepGoing === false) return result;
@@ -285,8 +294,8 @@ function forEachCompleteJsonlLine(file, onLine, options = {}) {
       byteOffset += bytesRead;
     }
 
-    if (parts.length) {
-      result.tailBuffer = Buffer.concat(parts).toString("utf8").replace(/\r$/, "");
+    if (partsLength) {
+      result.tailBuffer = retainedBytes().toString("utf8").replace(/\r$/, "");
     }
     if (result.partialFrame || result.skippedFrames) result.endedWithNewline = false;
   } finally {
@@ -296,130 +305,70 @@ function forEachCompleteJsonlLine(file, onLine, options = {}) {
   return result;
 }
 
-function countCompleteJsonlLines(file) {
-  if (!fs.existsSync(file)) return { lineCount: 0, endedWithNewline: false };
-  const fd = fs.openSync(file, "r");
-  const buffer = Buffer.alloc(64 * 1024);
-  let lineCount = 0;
-  let endedWithNewline = false;
-
-  try {
-    while (true) {
-      const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, null);
-      if (bytesRead <= 0) break;
-      for (let index = 0; index < bytesRead; index += 1) {
-        if (buffer[index] === 10) lineCount += 1;
-      }
-      endedWithNewline = buffer[bytesRead - 1] === 10;
-    }
-  } finally {
-    fs.closeSync(fd);
-  }
-
-  return { lineCount, endedWithNewline };
-}
-
-function fileEndsWithNewline(file) {
-  if (!fs.existsSync(file)) return false;
-  const stat = fs.statSync(file);
-  if (stat.size <= 0) return false;
-  const fd = fs.openSync(file, "r");
-  const buffer = Buffer.alloc(1);
-  try {
-    fs.readSync(fd, buffer, 0, 1, stat.size - 1);
-    return buffer[0] === 10;
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 /**
- * Iterate complete JSONL lines from the end of a file. A trailing partial line
- * is skipped, matching forEachCompleteJsonlLine's behavior for active files.
+ * Scan a fixed prefix backwards. Offsets delimit complete lines, so a large
+ * or still-growing last line never needs to be assembled in memory.
  */
 function forEachCompleteJsonlLineReverse(file, onLine, options = {}) {
-  const shouldCountLines = options.countLines !== false;
-  const maxLineBytes = Number(options.maxLineBytes) || 0;
-  const count = shouldCountLines
-    ? countCompleteJsonlLines(file)
-    : { lineCount: null, endedWithNewline: fileEndsWithNewline(file) };
-  const result = {
-    lineCount: count.lineCount,
-    endedWithNewline: count.endedWithNewline,
-    stoppedEarly: false,
-  };
-  if (!fs.existsSync(file) || (shouldCountLines && count.lineCount <= 0)) return result;
-
+  const countLines = options.countLines !== false;
+  const result = { lineCount: countLines ? 0 : null, endedWithNewline: false, stoppedEarly: false };
+  if (!fs.existsSync(file)) return result;
   const fd = fs.openSync(file, "r");
-  const bufferSize = 64 * 1024;
-  const buffer = Buffer.alloc(bufferSize);
-  let position = Math.min(fs.statSync(file).size, Number.isSafeInteger(options.endOffset) ? Math.max(0, options.endOffset) : Infinity);
-  let tail = Buffer.alloc(0);
-  let lineNumber = count.lineCount;
-  const endByte = Buffer.alloc(1);
-  const endsAtNewline = position > 0 && fs.readSync(fd, endByte, 0, 1, position - 1) === 1 && endByte[0] === 10;
-  let skippedTrailingPartial = endsAtNewline;
-  let truncatedBytes = 0;
-
+  const buffer = Buffer.allocUnsafe(64 * 1024);
+  const maxLineBytes = Math.max(0, Number(options.maxLineBytes) || 0);
+  let prefix = Buffer.alloc(0);
   try {
-    while (position > 0) {
-      const bytesToRead = Math.min(bufferSize, position);
-      position -= bytesToRead;
-      const bytesRead = fs.readSync(fd, buffer, 0, bytesToRead, position);
-      if (bytesRead <= 0) break;
-
-      const chunk = Buffer.from(buffer.subarray(0, bytesRead));
-      const combined = tail.length ? Buffer.concat([chunk, tail]) : chunk;
-      let segmentEnd = combined.length;
-
-      for (let index = combined.length - 1; index >= 0; index -= 1) {
-        if (combined[index] !== 10) continue;
-        const segment = combined.subarray(index + 1, segmentEnd);
-        segmentEnd = index;
-
-        if (!segment.length) {
-          skippedTrailingPartial = true;
-          continue;
-        }
-
-        if (!skippedTrailingPartial) {
-          skippedTrailingPartial = true;
-          truncatedBytes = 0;
-          continue;
-        }
-
-        const keepGoing = onLine(segment.toString("utf8").replace(/\r$/, ""), lineNumber, {
-          byteOffset: position + index + 1,
-          byteLength: segment.length + truncatedBytes,
-          truncated: truncatedBytes > 0,
-        });
-        truncatedBytes = 0;
-        if (lineNumber != null) lineNumber -= 1;
-        if (keepGoing === false) {
-          result.stoppedEarly = true;
-          return result;
-        }
-      }
-
-      tail = Buffer.from(combined.subarray(0, segmentEnd));
-      if (maxLineBytes > 0 && tail.length > maxLineBytes) {
-        truncatedBytes += tail.length;
-        tail = Buffer.alloc(0);
+    const limit = Number.isSafeInteger(options.endOffset) ? Math.max(0, options.endOffset) : Infinity;
+    const size = Math.min(fs.fstatSync(fd).size, limit);
+    if (!size) return result;
+    if (countLines) {
+      for (let offset = 0; offset < size;) {
+        const read = fs.readSync(fd, buffer, 0, Math.min(buffer.length, size - offset), offset);
+        if (!read) break;
+        const chunk = buffer.subarray(0, read);
+        for (let i = chunk.indexOf(10); i !== -1; i = chunk.indexOf(10, i + 1)) result.lineCount++;
+        offset += read;
       }
     }
-
-    if (tail.length && (lineNumber == null || lineNumber > 0)) {
-      const keepGoing = onLine(tail.toString("utf8").replace(/\r$/, ""), lineNumber, {
-        byteOffset: 0,
-        byteLength: tail.length + truncatedBytes,
-        truncated: truncatedBytes > 0,
+    let number = result.lineCount;
+    let lineEnd = null;
+    function emit(start, chunk, chunkStart) {
+      if (lineEnd == null) return true;
+      const byteLength = lineEnd - start;
+      const keep = maxLineBytes ? Math.min(byteLength, maxLineBytes) : byteLength;
+      const offset = start - chunkStart;
+      let bytes = chunk.subarray(offset, offset + keep);
+      if (bytes.length < keep) {
+        if (prefix.length < keep) prefix = Buffer.allocUnsafe(keep);
+        const read = fs.readSync(fd, prefix, 0, keep, start);
+        if (read !== keep) return false;
+        bytes = prefix.subarray(0, keep);
+      }
+      const more = onLine(bytes.toString("utf8").replace(/\r$/, ""), number, {
+        byteOffset: start, byteLength, truncated: keep < byteLength,
       });
-      if (keepGoing === false) result.stoppedEarly = true;
+      if (number != null) number--;
+      return more !== false;
+    }
+
+    for (let end = size; end > 0;) {
+      const start = Math.max(0, end - buffer.length);
+      const read = fs.readSync(fd, buffer, 0, end - start, start);
+      if (read !== end - start) break;
+      const chunk = buffer.subarray(0, read);
+      if (end === size) result.endedWithNewline = chunk[read - 1] === 10;
+      let i = chunk.lastIndexOf(10);
+      while (i !== -1) {
+        if (!emit(start + i + 1, chunk, start)) { result.stoppedEarly = true; return result; }
+        lineEnd = start + i;
+        i = i > 0 ? chunk.lastIndexOf(10, i - 1) : -1;
+      }
+      if (start === 0 && !emit(0, chunk, start)) result.stoppedEarly = true;
+      end = start;
     }
   } finally {
     fs.closeSync(fd);
   }
-
   return result;
 }
 
