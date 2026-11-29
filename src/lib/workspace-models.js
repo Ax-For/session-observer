@@ -318,7 +318,7 @@ export function buildLocalStreamPayload({
   };
 }
 
-export function buildStreamSessionRailItems(sessions) {
+export function buildStreamSessionRailItems(sessions, separateSessions = false) {
   const groups = new Map();
 
   for (const session of sessions || []) {
@@ -328,7 +328,7 @@ export function buildStreamSessionRailItems(sessions) {
       || "未命名会话";
     const key = [
       session.sourceType || "unknown",
-      session.isSubagent || session.childSessionCount ? session.sessionId : "",
+      separateSessions || session.isSubagent || session.childSessionCount ? session.sessionId : "",
       title,
       session.cwd || "",
     ].join("\u0000");
@@ -468,21 +468,28 @@ export function buildDashboardSummary({
   };
 }
 
-export function buildSessionSections(groups, filters = {}) {
+export function buildSessionSections(groups, filters = {}, catalog = buildSessionCatalog(groups)) {
   const groupBy = filters.groupBy === "sourceFile" || filters.groupBy === "platform" ? filters.groupBy : "cwd";
   const sectionMap = new Map();
 
-  const catalog = new Map(buildSessionCatalog(groups).map((session) => [session.sessionId, session]));
+  const byId = new Map(catalog.map((session) => [session.sessionId, session]));
   for (const [cwd, items] of Object.entries(groups || {})) {
     const filteredSessions = (items || [])
-        .map((session) => catalog.get(session.sessionId))
+        .map((session) => byId.get(session.sessionId))
+        .filter((session) => !filters.day || session.activityByDay?.[filters.day])
         .filter((session) => matchesAgentScope(session, filters))
         .filter((session) => matchesSessionBaseFilters(session, filters))
-        .map(normalizeSessionForWorkspace)
         .filter((session) => matchesSessionContentFilters(session, filters));
 
-    const sessions = buildStreamSessionRailItems(filteredSessions);
+    const sessions = buildStreamSessionRailItems(filteredSessions, Boolean(filters.day));
     for (const session of sessions) {
+      const day = session.activityByDay?.[filters.day];
+      if (day) {
+        session.dayActivity = day;
+        session.latest = day.latest;
+        session.totalTokens = day.tokens;
+        session.hasTokenData = day.tokens > 0;
+      }
       const firstSourceFile = session.sourceFiles?.[0] || "未知文件";
       const key = groupBy === "sourceFile"
         ? firstSourceFile
@@ -718,6 +725,7 @@ export function buildLowContentSessionIds(groups, filters = {}, defaults = {}) {
   const tokenMin = toOptionalPositiveNumber(filters.tokenMin);
 
   return [...new Set(buildSessionCatalog(groups)
+    .filter((session) => !filters.day || session.activityByDay?.[filters.day])
     .filter((session) => matchesAgentScope(session, filters))
     .filter((session) => matchesSessionBaseFilters(session, filters))
     .map(normalizeSessionForWorkspace)

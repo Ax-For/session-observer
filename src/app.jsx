@@ -25,6 +25,7 @@ import {
   IconBookmark,
   IconAdjustmentsHorizontal,
   IconAlertCircle,
+  IconArrowLeft,
   IconChevronRight,
   IconMoon,
   IconSearch,
@@ -351,11 +352,11 @@ export function App() {
       ? currentStream.sessions
       : sessionGroups;
   const activeSessionOverview = useMemo(() => buildActiveSessionOverview(activeOverviewGroups, {
-    filters: sessionFilters,
-  }), [activeOverviewGroups, sessionFilters]);
+    filters: tab === "sessions" ? sessionFilters : {},
+  }), [activeOverviewGroups, sessionFilters, tab]);
   const sessionSections = useMemo(
-    () => buildSessionSections(sessionGroups, sessionFilters),
-    [sessionGroups, sessionFilters],
+    () => buildSessionSections(sessionGroups, sessionFilters, sessionCatalog),
+    [sessionGroups, sessionFilters, sessionCatalog],
   );
   const sessionSourceFileCount = useMemo(() => {
     const files = new Set();
@@ -430,6 +431,7 @@ export function App() {
       }
       const payload = await apiClient.fetchEvents({
         sessionId,
+        day: sessionFilters.day,
         order,
         limit,
         offset: append && sessionDetailPage.nextCursor ? 0 : offset,
@@ -444,10 +446,11 @@ export function App() {
       let boundaryAttempts = 0;
       let boundaryPageHasMore = Boolean(payload.page?.hasMore);
       let nextCursor = payload.page?.nextCursor;
-      while (!append && order === "desc" && !hasTurnBoundary && boundaryAttempts < 4) {
+      while (!append && order === "desc" && boundaryPageHasMore && !hasTurnBoundary && boundaryAttempts < 4) {
         const boundaryOffset = offset + nextEvents.length;
         const boundaryPayload = await apiClient.fetchEvents({
           sessionId,
+          day: sessionFilters.day,
           order,
           limit: 160,
           offset: nextCursor ? 0 : boundaryOffset,
@@ -581,10 +584,15 @@ export function App() {
   }, [pendingWorkspaceKey, sessionFilters.groupBy, sessionSections, tab]);
 
   useEffect(() => {
-    if (tab !== "sessions" || !selectedSessionId) return undefined;
+    setSessionDetailEvents([]);
+    setSessionDetailPage(createSessionDetailPage());
+    if (tab !== "sessions" || !selectedSessionId) {
+      setSessionDetailLoading(false);
+      return undefined;
+    }
     void loadSessionDetailEvents(selectedSessionId, { append: false, order: sessionDetailOrder });
-    return undefined;
-  }, [dataSource, selectedSessionId, sessionDetailOrder, tab, dialogueFocus]);
+    return () => { sessionDetailController.current?.abort(); sessionDetailRequestId.current += 1; };
+  }, [dataSource, selectedSessionId, sessionDetailOrder, tab, dialogueFocus, sessionFilters.day]);
 
   useEffect(() => {
     document.documentElement.dataset.observerTheme = themeMode;
@@ -656,12 +664,26 @@ export function App() {
   }
 
   function clearSessionFocus() {
+    sessionDetailController.current?.abort();
+    sessionDetailRequestId.current += 1;
+    setSessionDetailLoading(false);
+    setDialogueFocus(null);
     setReplayFocus(null);
     setSelectedSessionId("");
     setSessionDetailSeed(null);
     setSessionDetailEvents([]);
     setSessionDetailPage(createSessionDetailPage());
     setSessionDetailOrder("asc");
+  }
+
+  function changeHistoryDay(day, fromOverview = false) {
+    if (day || fromOverview) clearSessionFocus();
+    setSelectedSessionIds([]);
+    setSessionComparison(null);
+    setSessionFilters((current) => ({
+      ...(fromOverview ? { ...DEFAULT_SESSION_FILTERS, agentScope: "all" } : current), day,
+    }));
+    setTab("sessions");
   }
 
   function refreshCurrentView() {
@@ -711,6 +733,9 @@ export function App() {
   function openSessionDetail(target, options = {}) {
     const sessionId = getNavigationSessionId(target);
     if (!sessionId) return;
+    if (sessionFilters.day && (tab !== "sessions" || !sessionCatalog.find((item) => item.sessionId === sessionId)?.activityByDay?.[sessionFilters.day])) {
+      setSessionFilters((current) => ({ ...current, day: "" }));
+    }
     const seed = buildSessionDetailSeed(target);
     setReplayFocus(options.replayCallId ? { sessionId, callId: options.replayCallId } : null);
     const preferredOrder = options.order || "desc";
@@ -841,6 +866,7 @@ export function App() {
       <div className={`observer-root product-shell theme-${themeMode}`}>
         <AppShell
           layout="alt"
+          transitionDuration={0}
           header={{ height: 60 }}
           navbar={{ width: 208, breakpoint: 0 }}
           padding={0}
@@ -1126,7 +1152,11 @@ export function App() {
                 </>
               ) : (
                 <>
-                  <Paper component="section" aria-label="会话查询" className="control-shelf command-deck command-deck--sessions" radius="md" p="md">
+                  {selectedSessionId && <div className="session-mobile-back">
+                    <Button size="compact-sm" variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={clearSessionFocus}>返回会话列表</Button>
+                    {sessionFilters.day && <button type="button" onClick={() => changeHistoryDay("")}>{sessionFilters.day} · 查看全部日期</button>}
+                  </div>}
+                  <Paper component="section" aria-label="会话查询" data-has-detail={Boolean(selectedSessionId)} className="control-shelf command-deck command-deck--sessions" radius="md" p="md">
                     <div className="session-scope-toolbar">
                       <SegmentedControl
                         aria-label="会话层级"
@@ -1172,6 +1202,11 @@ export function App() {
                         onChange={(value) => setSessionFilters((current) => ({ ...current, groupBy: value || "cwd" }))}
                         className="control-field"
                       />
+                      <label className="session-day-field">
+                        <span>活动日期</span>
+                        <input type="date" aria-label="活动日期" value={sessionFilters.day}
+                          onChange={(event) => changeHistoryDay(event.currentTarget.value)} />
+                      </label>
                       <Group gap="xs" wrap="nowrap" className="session-query-actions">
                         <ActionIcon
                           variant="subtle"
@@ -1199,6 +1234,10 @@ export function App() {
                         ) : null}
                       </Group>
                     </Group>
+                    {sessionFilters.day && <div className="session-history-scope">
+                      <span><strong>{sessionFilters.day}</strong> 有记录的会话 · 对话按当天展示</span>
+                      <button type="button" onClick={() => changeHistoryDay("")}>查看全部日期</button>
+                    </div>}
                     {selectedSessionIds.length > 0 ? (
                       <div className="session-selection-bar">
                         <Text>已选择 {formatNumber(selectedSessionIds.length)} 个原始会话</Text>
@@ -1223,7 +1262,10 @@ export function App() {
                   <Suspense fallback={<WorkspaceFallback label="正在加载会话列表…" />}>
                     <SessionWorkspace
                       canMutate={canMutateSessions}
-                      activeOverview={activeSessionOverview}
+                      activeOverview={sessionFilters.day ? null : activeSessionOverview}
+                      historyDay={sessionFilters.day}
+                      listLoading={loadingSessions && !sessionsPayload.generatedAt}
+                      onClearDay={() => changeHistoryDay("")}
                       sections={sessionSections}
                       detailRelations={detailRelations}
                       workspaceIndex={sessionWorkspaceIndex}

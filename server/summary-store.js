@@ -16,6 +16,7 @@ const { compactLargeJsonlLine } = require("./jsonl-compact");
 const { readCompactJsonRecord } = require("./compact-json-record");
 const { isDshCompressed } = require("./zstd-frames");
 const { makeTruncatedLineEvent } = require("./recent-events-reader");
+const { localDay } = require("./performance-score");
 
 const SUMMARY_CACHE_VERSION = 17;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -1144,10 +1145,20 @@ function buildSessionsPayload(summary, threadMeta) {
     .map((session) => serializeSession(session, threadMeta))
     .sort((left, right) => (left.latest < right.latest ? 1 : -1));
   const byCwd = {};
+  const byId = new Map();
   for (const group of groups) {
+    group.activityByDay = {};
+    byId.set(group.sessionId, group);
     const cwd = group.cwd || "unknown";
     if (!byCwd[cwd]) byCwd[cwd] = [];
     byCwd[cwd].push(group);
+  }
+  for (const [ms, bucket] of summary.daily) {
+    const day = localDay(Number(ms));
+    for (const [id, stats] of bucket.sessionStats) {
+      const group = byId.get(id);
+      if (group) group.activityByDay[day] = { latest: stats.latest, events: stats.events, tokens: stats.tokens };
+    }
   }
   return { groups, byCwd };
 }
@@ -1219,12 +1230,14 @@ function buildDailyChart(summary, nowMs, bucketCount = 30) {
 }
 
 function buildDailySessionHeatmap(summary, nowMs, bucketCount = 365) {
-  const currentDayMs = startOfLocalDayMs(nowMs);
-  const firstMs = currentDayMs - (bucketCount - 1) * DAY_MS;
-  return Array.from({ length: bucketCount }, (_, index) => {
-    const bucketMs = firstMs + index * DAY_MS;
+  const date = new Date(startOfLocalDayMs(nowMs));
+  date.setDate(date.getDate() - (bucketCount - 1));
+  return Array.from({ length: bucketCount }, () => {
+    const bucketMs = date.getTime();
+    date.setDate(date.getDate() + 1);
     const bucket = summary.daily.get(String(bucketMs));
     return {
+      day: localDay(bucketMs),
       time: new Date(bucketMs).toISOString(),
       label: formatDayLabel(bucketMs),
       sessions: bucket?.sessions?.size || 0,

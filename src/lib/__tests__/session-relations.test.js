@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildSessionCatalog, buildSessionRelations } from "../workspace-models";
+import { buildSessionCatalog, buildSessionRelations, buildSessionSections } from "../workspace-models";
 import { buildUrlSearch, parseUrlState } from "../url-state";
 
 describe("session family navigation", () => {
@@ -24,5 +24,19 @@ describe("session family navigation", () => {
       expect(state.selectedSessionId).toBe("child");
     }
     expect(parseUrlState("agents=invalid").sessionFilters.agentScope).toBe("main");
+  });
+
+  test("calendar links round trip and day filtering preserves distinct sessions with the same title", () => {
+    const day = "2026-04-08";
+    const groups = { "/repo": [
+      { sessionId: "a", sessionTitle: "Same", activityByDay: { "2026-04-06": {}, [day]: {} } },
+      { sessionId: "b", sessionTitle: "Same", activityByDay: { [day]: {} } },
+    ] };
+    const state = parseUrlState(buildUrlSearch({ tab: "sessions", sessionFilters: { day } }));
+    expect(state.sessionFilters.day).toBe(day);
+    expect(parseUrlState("sd=2026-02-30").sessionFilters.day).toBe("");
+    expect(buildSessionSections(groups, { day })[0].total).toBe(2);
+    expect(buildSessionSections(groups, { day: "2026-04-07" })).toEqual([]);
+    expect(buildSessionSections(groups)[0].total).toBe(1);
   });
 });

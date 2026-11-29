@@ -14,6 +14,7 @@ export const DEFAULT_SESSION_FILTERS = {
   namedOnly: false,
   agentScope: "main",
   groupBy: "cwd",
+  day: "",
   tokenMin: "",
   tokenMax: "",
   maxEvents: "",
@@ -37,6 +38,12 @@ function normalizeTab(value) {
 
 function normalizeText(value) {
   return String(value || "").trim();
+}
+
+export function validCalendarDay(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return "";
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
 }
 
 function normalizeThreshold(value) {
@@ -71,6 +78,7 @@ export function parseUrlState(search = "") {
       query: normalizeText(params.get("sq")),
       platform: normalizeText(params.get("sp")),
       namedOnly: params.get("named") === "1",
+      day: validCalendarDay(params.get("sd")),
       agentScope: pickEnum(params.get("agents"), ["main", "all", "children"], "main"),
       groupBy: pickEnum(params.get("sg"), ["cwd", "sourceFile", "platform"], DEFAULT_SESSION_FILTERS.groupBy),
       tokenMin: normalizeText(params.get("stmin")),
@@ -112,6 +120,7 @@ export function buildUrlSearch(state = {}) {
   if (normalizeText(sessionFilters.query)) params.set("sq", normalizeText(sessionFilters.query));
   if (normalizeText(sessionFilters.platform)) params.set("sp", normalizeText(sessionFilters.platform));
   if (sessionFilters.namedOnly) params.set("named", "1");
+  if (validCalendarDay(sessionFilters.day)) params.set("sd", sessionFilters.day);
   if (["all", "children"].includes(sessionFilters.agentScope)) params.set("agents", sessionFilters.agentScope);
   if (sessionFilters.groupBy !== DEFAULT_SESSION_FILTERS.groupBy) params.set("sg", sessionFilters.groupBy);
   if (normalizeText(sessionFilters.tokenMin)) params.set("stmin", normalizeText(sessionFilters.tokenMin));

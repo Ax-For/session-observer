@@ -40,6 +40,10 @@ test("product workspace keeps primary content readable across all desktop views"
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`${view}-dark.png`), animations: "disabled" });
   }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("radio", { name: "Token", exact: true }).click();
+  await expect(page.getByTestId("token-trend-chart").locator(".data-chart__plot svg")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   expect(errors).toEqual([]);
 });
 

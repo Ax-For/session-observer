@@ -290,8 +290,8 @@
       if (!(Number.isFinite(total) && total >= filters.tokenThreshold)) return false;
     }
     const eventMs = toTimeMs(event.time);
-    if (filters.startMs != null && eventMs != null && eventMs < filters.startMs) return false;
-    if (filters.endMs != null && eventMs != null && eventMs > filters.endMs) return false;
+    if (filters.startMs != null && (eventMs == null || eventMs < filters.startMs)) return false;
+    if (filters.endMs != null && (eventMs == null || eventMs > filters.endMs)) return false;
 
     if (!filters.query) return true;
     return searchableDialogueText(event).toLowerCase().includes(filters.query);

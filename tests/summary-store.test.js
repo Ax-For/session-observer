@@ -39,6 +39,23 @@ const parser = {
   }),
 };
 
+test("the annual calendar and session history use the same civil days across a clock change", (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "calendar.jsonl");
+  const dates = [new Date(2026, 2, 7, 23, 59), new Date(2026, 2, 9, 0, 1)];
+  writeJsonl(file, dates.map((date) => ({ time: date.toISOString(), sessionId: "across", content: "entry" })), dates[1].getTime());
+  const store = createSummaryStore({ parsers: [parser], now: () => dates[1].getTime() });
+  const summary = store.getSummary({ files: [file] });
+  assert.deepEqual(summary.charts.dailySessions.slice(-3).map(({ day, sessions }) => [day, sessions]), [
+    ["2026-03-07", 1], ["2026-03-08", 0], ["2026-03-09", 1],
+  ]);
+  assert.deepEqual(summary.sessions.groups[0].activityByDay, {
+    "2026-03-07": { latest: dates[0].toISOString(), events: 1, tokens: 0 },
+    "2026-03-09": { latest: dates[1].toISOString(), events: 1, tokens: 0 },
+  });
+});
+
 test("cached summaries keep child usage exclusive after inherited parent context and appends", (t) => {
   const dir = makeTempDir();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

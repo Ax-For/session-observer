@@ -522,6 +522,7 @@ function SessionComparisonPanel({ payload, loading, onClose }) {
 
 function SessionDetailPanel({
   relations,
+  historyDay,
   session,
   selectedSessionId,
   replayCallId,
@@ -561,6 +562,7 @@ function SessionDetailPanel({
     [normalizedQuery, turns],
   );
   const visibleTurns = dialogueFocus ? matchingTurns : matchingTurns.slice(-conversationLimit);
+  const loadedPrompts = matchingTurns.reduce((sum, turn) => sum + turn.userMessages.length, 0);
   const latestConversationTime = turns.at(-1)?.endedAt || turns.at(-1)?.startedAt || "";
 
   function scrollChatToLatest(behavior = motionEnabled ? "smooth" : "auto") {
@@ -630,6 +632,8 @@ function SessionDetailPanel({
   }
 
   const title = getSessionTitle(session, selectedSessionId);
+  const chatStart = historyDay ? events?.[0]?.time : presentation.first;
+  const chatEnd = historyDay ? events?.at(-1)?.time : presentation.latest;
   const tokenTotal = presentation.tokens.total || toFiniteNumber(session?.totalTokens || session?.tokens);
   const loadedLabel = dialogueFocus
     ? `已载入命中位置附近 ${formatNumber(presentation.loadedEventCount)} 条问答`
@@ -711,8 +715,8 @@ function SessionDetailPanel({
         <summary className="session-detail-context__facts" aria-label="会话概况">
           <div><span>开始</span><strong>{presentation.first ? formatDateTime(presentation.first) : "-"}</strong></div>
           <div><span>持续</span><strong>{formatDurationText(presentation.first, presentation.latest)}</strong></div>
-          <div><span>问答</span><strong>{formatNumber(interactionTotal)}</strong></div>
-          <div><span>Token</span><strong>{formatTokenText(tokenTotal, Boolean(tokenTotal || session?.hasTokenData))}</strong></div>
+          <div><span>{historyDay ? "累计问答" : "问答"}</span><strong>{formatNumber(interactionTotal)}</strong></div>
+          <div><span>{historyDay ? "累计 Token" : "Token"}</span><strong>{formatTokenText(tokenTotal, Boolean(tokenTotal || session?.hasTokenData))}</strong></div>
           <IconChevronDown size={14} aria-hidden="true" />
         </summary>
         <div className="session-detail-context__topic">
@@ -746,7 +750,7 @@ function SessionDetailPanel({
               size="xs"
               aria-label="搜索当前已载入对话"
             />
-            <span>{formatNumber(matchingTurns.length)} 轮 · {formatNumber(presentation.userEvents)} 次提问</span>
+            <span>{normalizedQuery ? "匹配" : "已载入"} {formatNumber(matchingTurns.length)} 轮 · {formatNumber(loadedPrompts)} 次提问</span>
           </div>
           <div
             ref={chatScrollRef}
@@ -768,9 +772,7 @@ function SessionDetailPanel({
                   <Button variant="subtle" size="xs" color="gray" loading={loading} onClick={onLoadMore}>
                     从文件读取更早记录
                   </Button>
-                ) : (
-                  <span>会话开始 · {presentation.first ? formatDateTime(presentation.first) : "时间未知"}</span>
-                )}
+                ) : chatStart ? <span>{historyDay ? "当天最早记录" : "会话开始"} · {formatDateTime(chatStart)}</span> : null}
               </div>
               {visibleTurns.map((turn, index) => (
                 <SessionChatTurn
@@ -783,7 +785,7 @@ function SessionDetailPanel({
               ))}
               {!loading && !visibleTurns.length ? <Text className="session-detail-empty">当前加载范围没有可显示的问答。</Text> : null}
               {loading && !visibleTurns.length ? <Text className="session-detail-empty">正在加载最近对话...</Text> : null}
-              {visibleTurns.length ? <div className="session-chat-latest-marker">{dialogueFocus ? "附近对话结束" : "最近活动"} · {formatDateTime(presentation.latest)}</div> : null}
+              {visibleTurns.length ? <div className="session-chat-latest-marker">{dialogueFocus ? "附近对话结束" : historyDay ? "当天最后记录" : "最近活动"} · {formatDateTime(chatEnd)}</div> : null}
             </div>
           </div>
           {chatAwayFromLatest && !dialogueFocus ? (
@@ -1075,9 +1077,10 @@ function SessionRow({
         <div className="session-row__title-line">
           <Text fw={700} className="session-card__title">{session.title}</Text>
         </div>
-        <span className="session-row__preview" title={session.latestAgentMessage || session.latestUserMessage || session.firstUserMessage || session.cwd}>
+        {session.dayActivity ? <span className="session-row__preview">当天 {formatNumber(session.dayActivity.events)} 条事件</span>
+        : <span className="session-row__preview" title={session.latestAgentMessage || session.latestUserMessage || session.firstUserMessage || session.cwd}>
           {clipText(session.latestAgentMessage || session.latestUserMessage || session.firstUserMessage || session.cwd || "暂无对话内容", 120)}
-        </span>
+        </span>}
         <div className="session-row__meta-line">
           <Badge radius="xl" color={platformBadgeColor(session.sourceType)} variant="light" size="xs">
             {platformLabel(session.sourceType)}
@@ -1198,6 +1201,9 @@ function VirtualSessionList({ sessions, renderSession }) {
 export function SessionWorkspace({
   canMutate = false,
   activeOverview,
+  historyDay,
+  listLoading,
+  onClearDay,
   sections,
   selectedSessionId,
   replayCallId,
@@ -1261,6 +1267,11 @@ export function SessionWorkspace({
     >
       <ScrollArea offsetScrollbars className="sessions-page">
         <Stack gap="md">
+          {!sections?.length && <div className="session-list-empty" role="status">
+            <IconFolder size={24} aria-hidden="true" />
+            <strong>{listLoading ? "正在读取会话…" : historyDay ? "当天没有符合条件的会话" : "没有符合条件的会话"}</strong>
+            {!listLoading && historyDay && <button type="button" onClick={onClearDay}>清除日期筛选</button>}
+          </div>}
           {Number(activeOverview?.total || 0) > 0 ? (
             <details className="product-active-disclosure" open={!selectedSessionId}>
               <summary>{formatNumber(activeOverview.total)} 个最近活跃的主会话</summary>
@@ -1345,6 +1356,7 @@ export function SessionWorkspace({
             }} />
           ) : sideView === "detail" ? (
             <SessionDetailPanel
+              historyDay={historyDay}
               relations={detailRelations}
               onOpenSessionDetail={openSessionDetail}
               session={detailSession}

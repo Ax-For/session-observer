@@ -41,6 +41,7 @@ export function useUrlStateSync({
     streamFilters.end,
     streamFilters.order,
     sessionFilters.query,
+    sessionFilters.day,
     sessionFilters.platform,
     sessionFilters.namedOnly,
     sessionFilters.agentScope,

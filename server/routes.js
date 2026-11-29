@@ -14,6 +14,7 @@ const SessionInsights = require("../shared/session-insights");
 const { analyzeTurns, agentRelations, gitEvidence } = require("./analysis-services");
 const { readCompactJsonRecord } = require("./compact-json-record");
 const { streamDialogueText } = require("./dialogue-text");
+const { localDay } = require("./performance-score");
 
 let _deps = null;
 
@@ -78,6 +79,17 @@ function listSourceFileRecords() {
  * Parse query params into filter options.
  */
 function parseRequestFilters(searchParams) {
+  const day = searchParams.get("day");
+  let startMs = _deps.toTimeMsCore(searchParams.get("start") || "");
+  let endMs = _deps.toTimeMsCore(searchParams.get("end") || "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day || "")) {
+    const start = new Date(day + "T00:00:00");
+    if (localDay(start) === day) {
+      startMs = start.getTime();
+      start.setDate(start.getDate() + 1);
+      endMs = start.getTime() - 1;
+    }
+  }
   return {
     mode: searchParams.get("mode") === "raw" ? "raw" : "observe",
     platform: searchParams.get("platform") || "",
@@ -87,8 +99,7 @@ function parseRequestFilters(searchParams) {
     quickFilter: searchParams.get("quickFilter") || "all",
     tokenThreshold: _deps.toPositiveIntCore(searchParams.get("tokenThreshold"), 20000),
     query: (searchParams.get("q") || "").trim().toLowerCase(),
-    startMs: _deps.toTimeMsCore(searchParams.get("start") || ""),
-    endMs: _deps.toTimeMsCore(searchParams.get("end") || ""),
+    startMs, endMs,
     order: searchParams.get("order") === "asc" ? "asc" : "desc",
     offset: _deps.toPositiveIntCore(searchParams.get("offset"), 0),
     cursor: searchParams.get("cursor") || "",
