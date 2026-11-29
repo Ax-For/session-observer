@@ -27,6 +27,13 @@ test("source history uses only that source's intervals without changing live tot
   assert.equal(view.measured, 40);
   assert.equal(view.history.reduce((sum, point) => sum + point.measured, 0), 90);
   assert.equal(engine.snapshot(now, 1).history.reduce((sum, point) => sum + point.measured, 0), 120);
+  for (const time of [now - 1000, now, now + 1500, now + 3000, now + 31 * 60_000]) {
+    const sample = engine.sampleOutput(time);
+    const chart = engine.snapshot(time, 1);
+    closeTo(sample.measured, chart.measured);
+    assert.deepEqual(sample.sources, chart.sources.map(({ sourceType, measured }) => ({ sourceType, measured })));
+    assert.equal(sample.history, undefined);
+  }
 });
 
 test("live tool diagnostics link failed loops to a tool call, distinguish polling, and report confirmed recovery", () => {
@@ -273,7 +280,9 @@ test("live monitor follows partial appends, skips huge lines, handles rotation a
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "observer-live-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, "s.jsonl");
-  const monitor = createLiveSpeedMonitor({ roots: [{ path: root, sourceType: "codex" }], clock: () => base + 100_000, maxLineBytes: 512 });
+  const samples = [];
+  const monitor = createLiveSpeedMonitor({ roots: [{ path: root, sourceType: "codex" }], clock: () => base + 100_000,
+    maxLineBytes: 512, onSample: (sample) => samples.push(sample) });
   t.after(() => monitor.close());
   fs.writeFileSync(file, JSON.stringify(start(98)) + "\n");
   monitor.notify(file); monitor.notify(path.join(root, "..", "outside.jsonl"));
@@ -284,6 +293,9 @@ test("live monitor follows partial appends, skips huge lines, handles rotation a
   fs.appendFileSync(file, line.slice(20) + "\n" + "x".repeat(1024) + "\n" + JSON.stringify(end(100)) + "\n");
   await monitor.tick();
   let s = monitor.snapshot();
+  assert.equal(samples.at(-1).measured, s.measured);
+  assert.ok(s.measured > 0);
+  assert.equal(samples.at(-1).history, undefined);
   assert.equal(s.measuredResponses, 1); assert.equal(s.agents[0].phase, "idle");
   assert.equal(s.monitor.skippedLines, 1); assert.equal(s.monitor.trackedFiles, 1); assert.equal(s.monitor.warming, false);
   fs.renameSync(file, file + ".old");

@@ -15,6 +15,11 @@ const MAX_HISTORY_POINTS = 300;
 const bounded = (value) => String(value || "").slice(0, 240);
 const overlap = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
 
+function measuredDuration(row) {
+  const elapsed = row.startMs == null ? -1 : row.endMs - row.startMs;
+  return elapsed >= 0 && elapsed <= 15 * 60_000 ? Math.max(500, elapsed) : null;
+}
+
 function buildHistory(intervals, now, end, minutes) {
   const historyWindowMs = minutes * 60_000;
   const count = Math.min(minutes * 60, MAX_HISTORY_POINTS);
@@ -180,10 +185,31 @@ function createLiveSpeedEngine({ clock = Date.now, maxAgents = 128, maxResponses
     while (responses.size > maxResponses) { responses.delete(responses.keys().next().value); evictedResponses++; }
   }
 
-  function snapshotViews(scopes, now = clock()) {
+  function prune(now) {
     for (const [key, row] of responses) if (row.endMs < now - RETENTION_MS) responses.delete(key);
     for (const [key, agent] of agents) if (agent.lastLineMs < now - RETENTION_MS) agents.delete(key);
     for (const [key, action] of actions) if (!agents.has(action.agentId)) actions.delete(key);
+  }
+
+  // Daily peaks need only finalized output overlapping the current measurement window.
+  function sampleOutput(now = clock()) {
+    prune(now);
+    const bySource = new Map(NATIVE_SOURCE_TYPES.map((key) => [key, 0]));
+    let measured = 0;
+    for (const row of responses.values()) {
+      if (!row.final || row.output == null || row.endMs <= now - WINDOW_MS) continue;
+      const duration = measuredDuration(row);
+      if (duration == null) continue;
+      const fraction = overlap(now - WINDOW_MS, now, row.endMs - duration, row.endMs) / WINDOW_MS;
+      const rate = row.output / (duration / 1000) * fraction;
+      bySource.set(row.sourceType, bySource.get(row.sourceType) + rate);
+      measured += rate;
+    }
+    return { generatedAt: now, measured, sources: Array.from(bySource, ([sourceType, value]) => ({ sourceType, measured: value })) };
+  }
+
+  function snapshotViews(scopes, now = clock()) {
+    prune(now);
     const scoreResponses = new Map(), scoreActions = new Map();
     for (const row of responses.values()) {
       if (!scoreResponses.has(row.agentId)) scoreResponses.set(row.agentId, []);
@@ -194,8 +220,7 @@ function createLiveSpeedEngine({ clock = Date.now, maxAgents = 128, maxResponses
       scoreActions.get(row.agentId).push(row);
     }
     const records = [...responses.values()].map((row) => {
-      const elapsed = row.startMs == null ? -1 : row.endMs - row.startMs;
-      const durationMs = elapsed >= 0 && elapsed <= 15 * 60_000 ? Math.max(500, elapsed) : null;
+      const durationMs = measuredDuration(row);
       return { ...row, durationMs, startMs: durationMs == null ? row.startMs : row.endMs - durationMs };
     });
     const measured = records.filter((r) => r.final && r.output != null && r.durationMs != null).sort((a, b) => b.endMs - a.endMs);
@@ -288,7 +313,7 @@ function createLiveSpeedEngine({ clock = Date.now, maxAgents = 128, maxResponses
       agent.toolAvailableSince = Infinity;
     }
   }
-  return { ingest, snapshot, snapshotRanges, snapshotViews, stop };
+  return { ingest, snapshot, snapshotRanges, snapshotViews, sampleOutput, stop };
 }
 
 module.exports = { createLiveSpeedEngine };

@@ -176,18 +176,23 @@ function createLiveSpeedMonitor({ roots, clock = Date.now, maxFiles = 64, maxLin
     const baselineState = { ...baseline };
     delete baselineState.models;
     const monitor = { startedAt, trackedFiles: files.size, maxFiles, skippedLines, readErrors, omittedFiles, truncatedFiles,
-      warming: [...files.values()].some((state) => !state.initialized || !state.caughtUp) };
+      warming: isWarming() };
     const views = engine.snapshotViews(scopes);
-    if (observe && !monitor.warming && onSample) {
-      try { onSample(views[0]); peakWriteFailed = false; }
-      catch { peakWriteFailed = true; }
-    }
+    if (observe && !monitor.warming) recordSample(views[0]);
     monitor.peakWriteFailed = peakWriteFailed;
     for (const view of views) {
       view.performanceBaseline = baselineState;
       view.monitor = monitor;
     }
     return views;
+  }
+  function isWarming() {
+    for (const state of files.values()) if (!state.initialized || !state.caughtUp) return true;
+    return false;
+  }
+  function recordSample(sample) {
+    try { onSample?.(sample); peakWriteFailed = false; }
+    catch { peakWriteFailed = true; }
   }
   function snapshot(minutes = DEFAULT_HISTORY_MINUTES, source = "") {
     return snapshotViews([{ minutes, source }])[0];
@@ -204,9 +209,12 @@ function createLiveSpeedMonitor({ roots, clock = Date.now, maxFiles = 64, maxLin
         budget -= await readFile(state, budget);
       }
       frames.clear();
-      // Keep the engine's retention pruning active even with no connected charts.
-      const scopes = clients.size ? [...new Map([...clients.values()].map((scope) => [scopeKey(scope), scope])).values()]
-        : [{ minutes: DEFAULT_HISTORY_MINUTES, source: "" }];
+      if (!clients.size) {
+        const sample = engine.sampleOutput();
+        if (!isWarming()) recordSample(sample);
+        return;
+      }
+      const scopes = [...new Map([...clients.values()].map((scope) => [scopeKey(scope), scope])).values()];
       snapshotViews(scopes, true).forEach((view, index) => frames.set(scopeKey(scopes[index]), speedFrame(view)));
       for (const [res, scope] of clients) {
         if (res.destroyed || res.writableLength > 256 * 1024) { clients.delete(res); res.end(); }
