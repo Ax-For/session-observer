@@ -32,7 +32,8 @@ describe("session family navigation", () => {
       { sessionId: "a", sessionTitle: "Same", activityByDay: { "2026-04-06": {}, [day]: {} } },
       { sessionId: "b", sessionTitle: "Same", activityByDay: { [day]: {} } },
     ] };
-    const state = parseUrlState(buildUrlSearch({ tab: "sessions", sessionFilters: { day } }));
+    const state = parseUrlState(buildUrlSearch({ tab: "sessions", overviewPanel: "history", sessionFilters: { day } }));
+    expect(state.overviewPanel).toBe("history");
     expect(state.sessionFilters.day).toBe(day);
     expect(parseUrlState("sd=2026-02-30").sessionFilters.day).toBe("");
     expect(buildSessionSections(groups, { day })[0].total).toBe(2);

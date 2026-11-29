@@ -455,10 +455,35 @@ function querySessionAnalysis(sessionId) {
 /**
  * Fetch observability summary.
  */
-function queryObservability() {
+function queryObservability(view) {
   const records = listSourceFileRecords();
   const summary = getSummaryForRecords(records);
-  return buildObservabilityPayload(records, summary);
+  const payload = buildObservabilityPayload(records, summary);
+  if (view === "live") {
+    payload.view = view;
+    payload.summary = {
+      cache: summary.cache,
+      health: summary.health,
+      tokens: { windows: summary.tokens.windows },
+      usageStats: { today: summary.usageStats?.today },
+      charts: { hourly: summary.charts.hourly, dailySessions: summary.charts.dailySessions?.slice(-1) },
+      sessions: { groups: summary.sessions.groups.map(({ sessionId, parentSessionId, isSubagent, agentId,
+        sourceType, displayTitle, sessionTitle, cwd, latest, count, aggregateToken }) => ({
+        sessionId, parentSessionId, isSubagent, agentId, sourceType, displayTitle, sessionTitle, cwd, latest, count, aggregateToken,
+      })) },
+    };
+  } else if (view === "history") {
+    payload.view = view;
+    const { cache, health, usageStats, workspaces, tools, tokens, charts } = summary;
+    payload.summary = { cache, health, usageStats, workspaces, tools, tokens: { windows: tokens.windows },
+      charts: { hourly: charts.hourly, dailySessions: charts.dailySessions } };
+  } else if (view === "tokens") {
+    payload.view = view;
+    const { cache, health, tokens, tokenRanges, provenance, dataQuality, guardrails, charts } = summary;
+    payload.summary = { cache, health, tokens, tokenRanges, provenance, dataQuality, guardrails,
+      charts: { hourly: charts.hourly, daily: charts.daily } };
+  }
+  return payload;
 }
 
 function recalculateObservability() {

@@ -339,7 +339,7 @@ const server = http.createServer((req, res) => {
     }
 
     if (u.pathname === "/api/observability" && req.method === "GET") {
-      return runQuery(req, res, "queryObservability");
+      return runQuery(req, res, "queryObservability", [req.headers["x-observer-view"] || ""]);
     }
 
     if (u.pathname === "/api/observability/recalculate" && req.method === "POST") {

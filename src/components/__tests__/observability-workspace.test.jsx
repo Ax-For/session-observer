@@ -451,7 +451,7 @@ describe("ObservabilityWorkspace", () => {
   });
 
   test("prioritizes today's activity and reveals secondary analyses on demand", () => {
-    render(
+    const { rerender } = render(
       <MantineProvider>
         <ObservabilityWorkspace
           payload={payload}
@@ -487,6 +487,19 @@ describe("ObservabilityWorkspace", () => {
     expect(screen.getByText("缓存覆盖")).toBeInTheDocument();
     expect(screen.getByText("24 小时负载走势")).toBeInTheDocument();
     expect(screen.getByTestId("overview-activity-chart")).toBeInTheDocument();
+    expect(screen.getByText("最近活跃的主会话")).toBeInTheDocument();
+    expect(screen.getAllByText("Active Codex session").length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("daily-session-heatmap")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "服务状态" }));
+    expect(screen.getByText("服务与数据源")).toBeInTheDocument();
+    expect(screen.getByText("进程 RSS")).toBeInTheDocument();
+    expect(screen.getByText("数据延迟")).toBeInTheDocument();
+    expect(screen.getByText("缓存复用")).toBeInTheDocument();
+    expect(screen.getByText("监控文件")).toBeInTheDocument();
+    expect(screen.getAllByText("135.8 MB").length).toBeGreaterThan(0);
+    expect(screen.getByText("今日负载")).toBeInTheDocument();
+    rerender(<MantineProvider><ObservabilityWorkspace payload={payload} view="overview" overviewPanel="history" /></MantineProvider>);
+    expect(screen.queryByTestId("overview-activity-chart")).not.toBeInTheDocument();
     expect(screen.getByText("一年会话活跃度")).toBeInTheDocument();
     expect(screen.getByTestId("daily-session-heatmap")).toBeInTheDocument();
     expect(screen.getByText("活跃率")).toBeInTheDocument();
@@ -494,8 +507,6 @@ describe("ObservabilityWorkspace", () => {
     expect(screen.getByText("当前连续")).toBeInTheDocument();
     expect(screen.getByText("主要工作区")).toBeInTheDocument();
     expect(screen.getByText("高值日期")).toBeInTheDocument();
-    expect(screen.getByText("最近活跃的主会话")).toBeInTheDocument();
-    expect(screen.getAllByText("Active Codex session").length).toBeGreaterThan(0);
     expect(screen.queryByText("预计 2,400/h")).not.toBeInTheDocument();
     expect(screen.queryByText("事件 / 分钟")).not.toBeInTheDocument();
     expect(screen.queryByText("Token / 分钟")).not.toBeInTheDocument();
@@ -508,14 +519,6 @@ describe("ObservabilityWorkspace", () => {
     expect(screen.getByText("近 7 天节奏")).toBeInTheDocument();
     expect(screen.getByText("最近 5 小时")).toBeInTheDocument();
     expect(screen.queryByText("/Users/me/.codex/sessions")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: "服务状态" }));
-    expect(screen.getByText("服务与数据源")).toBeInTheDocument();
-    expect(screen.getByText("进程 RSS")).toBeInTheDocument();
-    expect(screen.getByText("数据延迟")).toBeInTheDocument();
-    expect(screen.getByText("缓存复用")).toBeInTheDocument();
-    expect(screen.getByText("监控文件")).toBeInTheDocument();
-    expect(screen.getAllByText("135.8 MB").length).toBeGreaterThan(0);
-    expect(screen.getByText("今日负载")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: "工具调用" }));
     expect(screen.getByText("工作方式")).toBeInTheDocument();
     expect(screen.getByText("工具调用结构")).toBeInTheDocument();
@@ -650,6 +653,7 @@ describe("ObservabilityWorkspace", () => {
         <ObservabilityWorkspace
           payload={payload}
           view="overview"
+          overviewPanel="history"
           activeOverview={activeOverview}
           loading={false}
           onRefresh={() => {}}

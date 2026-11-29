@@ -74,6 +74,12 @@ test("queryObservability uses summary store without building the full index", ()
   assert.equal(summaryCalls, 1);
   assert.equal(payload.summary, summary);
   assert.equal(payload.index.mode, "on-demand");
+  const live = routes.queryObservability("live");
+  assert.equal(live.view, "live");
+  assert.equal(live.summary.health, summary.health);
+  assert.equal(live.summary.sessions.byCwd, undefined);
+  assert.equal(routes.queryObservability("history").summary.sessions, undefined);
+  assert.equal(routes.queryObservability("tokens").summary.charts.dailySessions, undefined);
 });
 
 test("recalculateObservability forces a full summary rebuild", () => {

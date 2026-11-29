@@ -4,6 +4,7 @@ import { buildUrlSearch } from "../lib/url-state";
 export function useUrlStateSync({
   dataSource,
   tab,
+  overviewPanel,
   selectedSessionId,
   mode,
   quickFilter,
@@ -15,6 +16,7 @@ export function useUrlStateSync({
     const nextSearch = buildUrlSearch({
       dataSource,
       tab,
+      overviewPanel,
       selectedSessionId,
       mode,
       quickFilter,
@@ -29,6 +31,7 @@ export function useUrlStateSync({
   }, [
     dataSource,
     tab,
+    overviewPanel,
     selectedSessionId,
     mode,
     quickFilter,

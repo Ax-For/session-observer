@@ -41,6 +41,8 @@ The default UI is [http://127.0.0.1:8787](http://127.0.0.1:8787). No account or 
 | **Event stream** | Semantic activity grouped by user turn, dedicated Q&A/tool/usage/raw views, explicit search, filters, highlighted dialogue matches, live follow/pause, and direct jumps into session detail |
 | **Session library** | Active sessions, workspace grouping, directory tree, stable full-session totals, start and latest timestamps, collapsible conversations, activity, usage, files/tools, commands, errors, compactions, and raw diagnostics |
 
+Select an active day in **Overview → Historical analysis** to open that day’s sessions and conversations. The session library also has a date picker. Its URL preserves the date and selected session across reloads. Clear the date to read the entire conversation.
+
 The session workbench also supports execution replay, deterministic two-session comparison, and local outcome annotations. Comparisons use compact summaries instead of loading complete transcripts.
 
 ## Why it is different

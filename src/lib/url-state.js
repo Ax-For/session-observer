@@ -59,6 +59,7 @@ export function parseUrlState(search = "") {
 
   return {
     tab: normalizeTab(params.get("tab")),
+    overviewPanel: params.get("panel") === "history" ? "history" : "live",
     selectedSessionId: normalizeText(params.get("session")),
     mode: pickEnum(params.get("mode"), ["observe", "raw"], "observe"),
     quickFilter: pickEnum(params.get("qf"), ["all", "high_token"], "all"),
@@ -106,6 +107,7 @@ export function buildUrlSearch(state = {}) {
   const isServerSource = state.dataSource !== "local";
 
   if (tab !== "stream") params.set("tab", tab);
+  if (state.overviewPanel === "history") params.set("panel", "history");
   if (isServerSource && selectedSessionId) params.set("session", selectedSessionId);
   if (normalizeText(streamFilters.query)) params.set("q", normalizeText(streamFilters.query));
   if (normalizeText(streamFilters.model)) params.set("model", normalizeText(streamFilters.model));

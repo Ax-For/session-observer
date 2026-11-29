@@ -146,6 +146,7 @@ body { font-size: 14px; background: var(--bg); }
 .product-shell .mc-operational-strip__item em { min-height: 33px; white-space: normal; overflow-wrap: anywhere; font-size: 11px !important; font-weight: 400; line-height: 1.5; color: var(--text-faint); }
 .product-health-line { display: flex; align-items: center; gap: 22px; padding: 0 2px; font-size: 11px; color: var(--text-faint); }
 .product-health-line > span { display: inline-flex; align-items: center; gap: 6px; }
+.product-health-line button { padding: 3px 0; border: 0; background: transparent; color: var(--accent); font: inherit; white-space: nowrap; }
 .product-health-line strong { color: var(--text-soft); font-weight: 500; }
 .product-health-line i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-faint); }
 .product-health-line .is-online i { background: var(--success); }
@@ -349,16 +350,24 @@ body { font-size: 14px; background: var(--bg); }
 .product-shell .session-selection-bar { flex-basis: 100%; margin: 0; }
 .product-shell .command-deck__summary { font-size: 12px; color: var(--text-faint); }
 
+.overview-panel-nav { display: flex; gap: 20px; border-bottom: 1px solid var(--line-strong); }
+.overview-panel-nav button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 3px 9px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; color: var(--text-soft); background: none; font-size: 13px; font-weight: 600; }
+.overview-panel-nav button[aria-pressed="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.overview-panel-nav button:hover { color: var(--accent); }
 .session-day-field { display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--panel); color: var(--text-soft); white-space: nowrap; font-size: 12px; }
 .session-day-field input { width: 112px; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; color-scheme: light; }
 :root[data-observer-theme="dark"] .session-day-field input { color-scheme: dark; }
-.session-day-field:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.session-day-field:focus-within, .overview-panel-nav button:focus-visible, .mc-session-heatmap__cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .session-day-field input:focus { outline: none; }
 .session-history-scope { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; color: var(--text-soft); font-size: 12px; }
 .session-history-scope strong { margin-right: 6px; color: var(--text); font-variant-numeric: tabular-nums; }
 .session-mobile-back { display: none; }
 .session-history-scope button, .session-list-empty button { border: 0; background: none; color: var(--accent); font: inherit; }
 .session-list-empty { display: grid; justify-items: center; gap: 10px; padding: 36px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--text-soft); font-size: 13px; }
+.product-shell .mc-session-heatmap__cell:disabled { cursor: default; }
+.product-shell .mc-session-heatmap__cell:enabled:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+.product-shell button.mc-session-heatmap__top-day { color: var(--text-soft); font: inherit; border: 0; background: transparent; }
+.product-shell button.mc-session-heatmap__top-day:hover strong { text-decoration: underline; }
 .product-shell .session-workspace-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px !important; gap: 16px !important; align-items: start; height: auto !important; min-height: 0 !important; }
 .product-shell .session-workspace-layout[data-selected="true"] { grid-template-columns: 318px minmax(0, 1fr) !important; }
 .product-shell .sessions-page { height: calc(100vh - 260px) !important; min-height: 480px !important; max-height: none !important; }

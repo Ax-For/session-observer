@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StatisticsAudit } from "./analysis/analysis-panels";
 import { MotionSkeleton, RefreshIcon, useInterfaceMotion } from "./interface-motion";
 import { AnimatedSymbol } from "./animated-symbol";
@@ -434,7 +434,7 @@ function heatmapWeekdayIndex(value) {
 function buildHeatmapCalendar(days) {
   const normalizedDays = days.map((day) => ({
     ...day,
-    weekdayIndex: heatmapWeekdayIndex(day?.time),
+    weekdayIndex: heatmapWeekdayIndex(day.day ? day.day + "T12:00:00" : day.time),
   }));
   const firstWeekday = normalizedDays[0]?.weekdayIndex || 0;
   const cells = [
@@ -451,6 +451,7 @@ function buildHeatmapCalendar(days) {
   const monthLabels = weeks.map((week, index) => {
     const firstDay = week.find(Boolean);
     if (!firstDay?.label) return "";
+    if (index === 0 && weeks[1]?.find(Boolean)?.label?.slice(0, 2) !== firstDay.label.slice(0, 2)) return "";
     const month = `${Number(firstDay.label.slice(0, 2))}月`;
     const previousMonth = weeks[index - 1]?.find(Boolean)?.label?.slice(0, 2);
     return index === 0 || previousMonth !== firstDay.label.slice(0, 2) ? month : "";
@@ -532,9 +533,19 @@ function heatmapStreaks(days) {
   return { current: running, longest };
 }
 
-function DailySessionHeatmap({ data }) {
+function DailySessionHeatmap({ data, onOpenDay }) {
   const [metric, setMetric] = useState("sessions");
+  const [tooltip, setTooltip] = useState(null);
+  const [focusedDay, setFocusedDay] = useState("");
+  const board = useRef(null);
   const days = Array.isArray(data) ? data : [];
+  function dateKey(day) {
+    return day.day || new Date(day.time).toLocaleDateString("sv-SE");
+  }
+  const lastDate = days.at(-1)?.time;
+  useEffect(() => {
+    if (board.current) board.current.scrollLeft = board.current.scrollWidth;
+  }, [lastDate]);
   const calendar = buildHeatmapCalendar(days);
   const peaks = {
     sessions: Math.max(0, ...days.map((day) => finiteToken(day?.sessions))),
@@ -596,7 +607,7 @@ function DailySessionHeatmap({ data }) {
             </div>
           </div>
 
-          <div className="mc-session-heatmap__board">
+          <div className="mc-session-heatmap__board" ref={board}>
             <div
               className="mc-session-heatmap__months"
               style={{ gridTemplateColumns: contributionGridColumns }}
@@ -612,6 +623,17 @@ function DailySessionHeatmap({ data }) {
               style={{ gridTemplateColumns: contributionGridColumns }}
               role="grid"
               aria-label="每日会话使用热力图"
+              onMouseLeave={() => setTooltip(null)}
+              onKeyDown={(event) => {
+                const distance = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[event.key];
+                if (!distance) return;
+                event.preventDefault();
+                const cells = [...event.currentTarget.querySelectorAll("button:enabled")];
+                const next = Number(event.target.dataset.cell) + distance;
+                const target = distance > 0 ? cells.find((cell) => Number(cell.dataset.cell) >= next)
+                  : cells.findLast((cell) => Number(cell.dataset.cell) <= next);
+                target?.focus();
+              }}
             >
               {weekdayLabels.map((label, index) => (
                 <span
@@ -640,35 +662,40 @@ function DailySessionHeatmap({ data }) {
                 const ariaLabel = `${day.label}，颜色依据 ${config.shortLabel} ${heatmapValueLabel(day, metric, peaks)}，${formatNumber(day?.sessions || 0)} 会话，${formatNumber(day?.events || 0)} 事件，${tokenLabel(day?.tokens || 0)} Token`;
 
                 return (
-                  <Tooltip
-                    key={day.time || day.label}
-                    label={<DailySessionHeatmapTooltip day={day} metric={metric} peaks={peaks} />}
-                    withArrow
-                    color="dark"
-                    position="top"
-                    openDelay={120}
-                    multiline
-                  >
-                    <button
-                      type="button"
-                      className={`mc-session-heatmap__cell is-level-${level}${metricValue ? "" : " is-empty"}`}
-                      aria-label={ariaLabel}
-                      style={{ gridColumn: weekIndex + 2, gridRow: dayIndex + 1 }}
-                      role="gridcell"
-                    />
-                  </Tooltip>
+                  <button
+                    key={day.time}
+                    type="button"
+                    role="gridcell"
+                    disabled={!day.sessions}
+                    tabIndex={day.time === (focusedDay || recentActiveDay?.time) ? 0 : -1}
+                    className={`mc-session-heatmap__cell is-level-${level}${metricValue ? "" : " is-empty"}`}
+                    aria-label={ariaLabel}
+                    data-day={dateKey(day)}
+                    data-cell={weekIndex * 7 + dayIndex}
+                    onClick={(event) => onOpenDay?.(event.currentTarget.dataset.day)}
+                    onFocus={(event) => {
+                      setFocusedDay(day.time);
+                      setTooltip({ target: event.currentTarget, day });
+                    }}
+                    onBlur={() => setTooltip(null)}
+                    onMouseEnter={(event) => setTooltip({ target: event.currentTarget, day })}
+                    style={{ gridColumn: weekIndex + 2, gridRow: dayIndex + 1 }}
+                  />
                 );
               }))}
             </div>
+            {tooltip && <Tooltip target={tooltip.target} opened withArrow color="dark" position="top" multiline
+              label={<DailySessionHeatmapTooltip day={tooltip.day} metric={metric} peaks={peaks} />} />}
           </div>
 
           <div className="mc-session-heatmap__top-days">
             <span>高值日期</span>
             {topDayRows.map((day) => (
-              <div key={day.time || day.label} className="mc-session-heatmap__top-day">
+              <button type="button" key={day.time || day.label} className="mc-session-heatmap__top-day"
+                disabled={!day.sessions} aria-label={`查看 ${dateKey(day)} 的会话`} onClick={() => onOpenDay?.(dateKey(day))}>
                 <strong>{day.label}</strong>
                 <em>{heatmapTopDayDetail(day, metric, peaks)}</em>
-              </div>
+              </button>
             ))}
           </div>
 
@@ -799,7 +826,7 @@ function OperationalKpiStrip({ rows }) {
   );
 }
 
-function OverviewHealthBand({ runtime, sources, index, generatedAt, health }) {
+function OverviewHealthBand({ runtime, sources, index, generatedAt, health, expanded, onToggle }) {
   const memory = runtime?.memory || {};
   const sourceRows = PLATFORM_OPTIONS.map(({ value, label }) => ({ label: `${label} 数据`, source: sources?.[value] }));
   const dataDelay = timestampAgeMs(health?.lastEventAt, generatedAt);
@@ -816,6 +843,7 @@ function OverviewHealthBand({ runtime, sources, index, generatedAt, health }) {
         );
       })}
       <span className="product-health-line__freshness">{index?.lastError || `最近事件 ${dataDelay == null ? "未上报" : formatAgeText(dataDelay)}`}</span>
+      <button type="button" aria-expanded={expanded} aria-controls="overview-system-status" onClick={onToggle}>服务状态</button>
     </div>
   );
 }
@@ -1787,6 +1815,10 @@ function DataQualityBudgetPanel({ quality, guardrails }) {
 export function ObservabilityWorkspace({
   payload,
   view,
+  overviewPanel = "live",
+  onPanelChange,
+  onOpenDay,
+  pendingContent,
   activeOverview,
   codexUsagePayload,
   loading,
@@ -1800,6 +1832,7 @@ export function ObservabilityWorkspace({
   const [usageMetric, setUsageMetric] = useState("tokens");
   const [tokenRangeKey, setTokenRangeKey] = useState("week");
   const [overviewAnalysis, setOverviewAnalysis] = useState("workspaces");
+  const [systemOpen, setSystemOpen] = useState(false);
   const [tokenView, setTokenView] = useState("ledger");
   const [historyFocus, setHistoryFocus] = useState(null);
   function openHistory(source) {
@@ -1896,7 +1929,18 @@ export function ObservabilityWorkspace({
       aria-busy={loading || undefined}
       data-layout={layout}
     >
-      {view === "overview" ? (
+      {view === "overview" && (
+        <nav className="overview-panel-nav" aria-label="总览面板">
+          <button type="button" aria-pressed={overviewPanel === "live"} onClick={() => onPanelChange?.("live")}>
+            <IconActivityHeartbeat size={17} aria-hidden="true" />实时监测
+          </button>
+          <button type="button" aria-pressed={overviewPanel === "history"} onClick={() => onPanelChange?.("history")}>
+            <IconClock size={17} aria-hidden="true" />历史分析
+          </button>
+        </nav>
+      )}
+      {pendingContent}
+      {view === "overview" && overviewPanel === "live" && !pendingContent ? (
         <>
           <section className="v2-overview-strip" aria-label="当前运行摘要">
             <OperationalKpiStrip rows={overviewKpis} />
@@ -1908,7 +1952,20 @@ export function ObservabilityWorkspace({
             index={payload?.index}
             generatedAt={payload?.generatedAt}
             health={health}
+            expanded={systemOpen}
+            onToggle={() => setSystemOpen((open) => !open)}
           />
+          {systemOpen && <div id="overview-system-status" className="product-system-grid">
+            <section className="product-analysis-surface">
+              <PanelHeader title="服务与数据源" icon={IconGauge} />
+              <SystemReadinessPanel runtime={payload?.runtime} sources={payload?.sources} index={payload?.index}
+                generatedAt={payload?.generatedAt} health={health} />
+            </section>
+            <section className="product-analysis-surface">
+              <PanelHeader title="今日负载" />
+              <ActivityShapePanel hourly={hourlyChart} today={todayActivity} tokenWindow={tokenWindows.day} />
+            </section>
+          </div>}
 
           <LiveSpeedPanel onOpenSessionDetail={onOpenSessionDetail} onOpenHistory={onOpenUsageHistory ? openHistory : undefined} />
           <div className="v2-overview-primary">
@@ -1952,16 +2009,19 @@ export function ObservabilityWorkspace({
             codexVersion={payload?.runtime?.versions?.codex}
             onQuery={onQueryCodexUsage}
           />
-
+        </>
+      ) : null}
+      {view === "overview" && overviewPanel === "history" && !pendingContent ? (
+        <>
           <Paper className="mc-panel v2-panel v2-overview-heatmap" radius="md" p="lg">
             <PanelHeader
               eyebrow="HISTORY"
               title="一年会话活跃度"
               icon={IconClock}
               tone="success"
-              action={<span className="v2-panel-note">最近 365 天</span>}
+              action={<span className="v2-panel-note">选择活跃日期可查看当天会话</span>}
             />
-            <DailySessionHeatmap data={dailySessionHeatmap} />
+            <DailySessionHeatmap data={dailySessionHeatmap} onOpenDay={onOpenDay} />
           </Paper>
 
           <section className="product-analysis" aria-label="历史使用分析">
@@ -1971,27 +2031,9 @@ export function ObservabilityWorkspace({
                 { value: "workspaces", label: "工作区" },
                 { value: "tools", label: "工具调用" },
                 { value: "interactions", label: "对话统计" },
-                { value: "system", label: "服务状态" },
               ]} />
             </div>
             {overviewAnalysis === "interactions" ? <UsageStatisticsBoard stats={usageStats} onOpenSessionDetail={onOpenSessionDetail || onOpenConversation} /> : null}
-            {overviewAnalysis === "system" ? <div className="product-system-grid">
-            <section className="product-analysis-surface">
-              <PanelHeader eyebrow="SYSTEM" title="服务与数据源" icon={IconGauge} tone="success" />
-              <SystemReadinessPanel
-                runtime={payload?.runtime}
-                sources={payload?.sources}
-                index={payload?.index}
-                generatedAt={payload?.generatedAt}
-                health={health}
-              />
-            </section>
-            <section className="product-analysis-surface">
-                <PanelHeader title="今日负载" />
-                <ActivityShapePanel hourly={hourlyChart} today={todayActivity} tokenWindow={tokenWindows.day} />
-            </section>
-            </div> : null}
-
             {overviewAnalysis === "workspaces" ? <section className="product-analysis-surface">
               <PanelHeader eyebrow="WORKSPACES" title="工作区负载" icon={IconDatabase} tone="primary" />
               <WorkspaceLoadPanel workspaces={workspaces} />
@@ -2009,7 +2051,7 @@ export function ObservabilityWorkspace({
         data={[{ label: "近期账本", value: "ledger" }, { label: "每日历史", value: "history" }]} /></div>}
       {view === "tokens" && tokenView === "history" && <DailyHistoryPanel
         initialSource={historyFocus?.source || ""} initialMetric={historyFocus ? "speed" : "tokens"} />}
-      {view === "tokens" && tokenView === "ledger" ? (
+      {view === "tokens" && tokenView === "ledger" && !pendingContent ? (
         <>
           <TokenRangeToolbar
             range={{ ...selectedTokenRange, cache: summary.cache }}

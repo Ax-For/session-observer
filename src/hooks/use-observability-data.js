@@ -10,10 +10,10 @@ const EMPTY_OBSERVABILITY_PAYLOAD = {
   index: null,
   runtime: null,
   sources: null,
-  summary: buildObservabilitySummary([]),
+  summary: {},
 };
 
-export function useObservabilityData({ dataSource, localEvents, notify, enabled = true }) {
+export function useObservabilityData({ dataSource, localEvents, notify, enabled = true, view }) {
   const requestId = useRef(0);
   const controllerRef = useRef(null);
   const rebuildingRef = useRef(false);
@@ -22,14 +22,11 @@ export function useObservabilityData({ dataSource, localEvents, notify, enabled 
   const [observabilityError, setObservabilityError] = useState("");
   const [recalculatingObservability, setRecalculatingObservability] = useState(false);
 
-  const localPayload = useMemo(() => ({
+  const localPayload = useMemo(() => dataSource === "server" ? null : ({
+    ...EMPTY_OBSERVABILITY_PAYLOAD,
     generatedAt: new Date().toISOString(),
-    mode: "observe",
-    index: null,
-    runtime: null,
-    sources: null,
     summary: buildObservabilitySummary(localEvents || []),
-  }), [localEvents]);
+  }), [dataSource, localEvents]);
 
   const loadObservability = useCallback(async () => {
     if (rebuildingRef.current) return null;
@@ -47,7 +44,10 @@ export function useObservabilityData({ dataSource, localEvents, notify, enabled 
     setObservabilityError("");
     setLoadingObservability(true);
     try {
-      const payload = await apiClient.fetchObservability({ signal: controller.signal });
+      const payload = await apiClient.fetchObservability({
+        signal: controller.signal,
+        headers: view ? { "X-Observer-View": view } : {},
+      });
       if (currentRequestId !== requestId.current) return null;
       startTransition(() => {
         setObservabilityPayload(payload);
@@ -66,7 +66,7 @@ export function useObservabilityData({ dataSource, localEvents, notify, enabled 
     } finally {
       if (currentRequestId === requestId.current) setLoadingObservability(false);
     }
-  }, [dataSource, localPayload, notify]);
+  }, [dataSource, localPayload, notify, view]);
 
   const recalculateObservability = useCallback(async () => {
     if (dataSource !== "server" || rebuildingRef.current) return null;
@@ -114,7 +114,10 @@ export function useObservabilityData({ dataSource, localEvents, notify, enabled 
     const timer = window.setTimeout(() => {
       loadObservability();
     }, 140);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (!rebuildingRef.current) controllerRef.current?.abort();
+    };
   }, [enabled, loadObservability]);
 
   return {

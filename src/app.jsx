@@ -182,6 +182,7 @@ export function App() {
   ).current;
   const searchRef = useRef(null);
   const [tab, setTab] = useState(initialUrlState.tab);
+  const [overviewPanel, setOverviewPanel] = useState(initialUrlState.overviewPanel);
   const [themeMode, setThemeMode] = useLocalStorage({
     key: "observer-theme-mode",
     defaultValue: "light",
@@ -227,6 +228,7 @@ export function App() {
   const streamSearchDirty = normalizedStreamSearchDraft !== submittedStreamQuery.trim();
   const notify = useCallback((options) => notifications.show(options), []);
   const isObservabilityTab = tab === "overview" || tab === "tokens";
+  const observabilityView = tab === "tokens" ? "tokens" : overviewPanel;
   const { streamPayload, loadingEvents, loadEvents, cancelEvents, sourceChanged, markSourceChanged, searchProgress } = useStreamData({
     dataSource,
     enabled: tab === "stream",
@@ -268,9 +270,10 @@ export function App() {
     localEvents,
     notify,
     enabled: isObservabilityTab,
+    view: observabilityView,
   });
   const { codexUsagePayload, queryCodexUsage } = useCodexUsage({
-    enabled: dataSource === "server" && tab === "overview",
+    enabled: dataSource === "server" && tab === "overview" && overviewPanel === "live",
   });
   const {
     selectedSessionIds,
@@ -604,6 +607,7 @@ export function App() {
   useUrlStateSync({
     dataSource,
     tab,
+    overviewPanel,
     selectedSessionId,
     mode,
     quickFilter,
@@ -950,7 +954,7 @@ export function App() {
           <AppShell.Main className="product-canvas" data-testid="workspace-canvas" data-workbench-view={tab}>
             <Stack component={ViewTransition} viewKey={tab} gap="md" className="app-main">
               <header className="product-page-heading">
-                <div><Title order={1}>{currentView.title}</Title><Text>{currentView.description}</Text></div>
+                <div><Title order={1}>{currentView.title}</Title><Text>{tab === "overview" && overviewPanel === "history" ? "会话活跃日期与历史使用情况" : currentView.description}</Text></div>
                 <span>{new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(new Date())}</span>
               </header>
               {tab === "overview" || tab === "tokens" ? (
@@ -964,6 +968,14 @@ export function App() {
                   ) : <ObservabilityWorkspace
                     payload={observabilityPayload}
                     view={tab}
+                    overviewPanel={overviewPanel}
+                    onPanelChange={setOverviewPanel}
+                    onOpenDay={(day) => changeHistoryDay(day, true)}
+                    pendingContent={observabilityPayload.view && observabilityPayload.view !== observabilityView
+                      ? observabilityError
+                        ? <Paper role="alert" p="md">{observabilityError} <Button variant="default" onClick={loadObservability}>重新加载统计</Button></Paper>
+                        : <WorkspaceFallback label="正在读取面板数据…" />
+                      : null}
                     activeOverview={activeSessionOverview}
                     codexUsagePayload={codexUsagePayload}
                     onQueryCodexUsage={queryCodexUsage}
