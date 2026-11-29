@@ -1,4 +1,4 @@
-import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActionIcon,
   AppShell,
@@ -221,7 +221,6 @@ export function App() {
   const sessionDetailController = useRef(null);
   useEffect(() => () => sessionDetailController.current?.abort(), []);
   const [streamSearchDraft, setStreamSearchDraft] = useState(initialUrlState.streamFilters?.query || "");
-  const deferredQuery = useDeferredValue(streamFilters.query);
   const submittedStreamQuery = streamFilters.query || "";
   const normalizedStreamSearchDraft = streamSearchDraft.trim();
   const streamSearchDirty = normalizedStreamSearchDraft !== submittedStreamQuery.trim();
@@ -235,9 +234,9 @@ export function App() {
     tokenThreshold,
     selectedSessionId,
     streamFilters,
-    query: deferredQuery,
     notify,
   });
+  const streamSearchBusy = dataSource === "server" && loadingEvents && !streamSearchDirty;
   const { sessionsPayload, loadingSessions, loadSessions } = useSessionData({
     dataSource,
     notify,
@@ -333,14 +332,14 @@ export function App() {
     sessions: currentStream.sessions,
     quickFilter,
     platform: streamFilters.platform,
-    query: deferredQuery,
+    query: submittedStreamQuery,
     mode,
-  }), [currentStream.sessions, deferredQuery, mode, quickFilter, selectedSessionId, streamFilters.platform]);
+  }), [currentStream.sessions, submittedStreamQuery, mode, quickFilter, selectedSessionId, streamFilters.platform]);
   const streamSessions = useMemo(
-    () => deferredQuery ? streamSourceSessions.map((session) => ({ ...session,
+    () => submittedStreamQuery ? streamSourceSessions.map((session) => ({ ...session,
       title: session.sessionTitle || session.title || shortSessionId(session.sessionId), latest: session.lastEventTime,
     })) : buildStreamSessionRailItems(buildSessionCatalog(streamSourceSessions).filter((session) => !session.isSubagent)),
-    [streamSourceSessions, deferredQuery],
+    [streamSourceSessions, submittedStreamQuery],
   );
 
   const sessionGroups = sessionsPayload.groups;
@@ -793,10 +792,10 @@ export function App() {
       clear: clearSessionFocus,
     } : null,
   ].filter(Boolean);
-  const streamSearchStatus = loadingEvents
-    ? "正在按当前条件查询事件..."
-    : streamSearchDirty
-      ? "输入已修改，点击搜索后生效"
+  const streamSearchStatus = streamSearchDirty
+    ? "输入已修改，点击搜索后生效"
+    : streamSearchBusy
+      ? "正在按当前条件查询事件..."
       : submittedStreamQuery
         ? `当前搜索：${submittedStreamQuery}`
         : "输入用户或 Agent 问答关键词后点击搜索";
@@ -993,11 +992,11 @@ export function App() {
                           variant="filled"
                           radius="sm"
                           color="blue"
-                          leftSection={loadingEvents ? <RefreshIcon loading size={15} /> : <IconSearch size={15} />}
-                          disabled={dataSource === "server" && loadingEvents}
-                          aria-busy={dataSource === "server" && loadingEvents}
+                          leftSection={streamSearchBusy ? <RefreshIcon loading size={15} /> : <IconSearch size={15} />}
+                          disabled={streamSearchBusy}
+                          aria-busy={streamSearchBusy}
                         >
-                          {dataSource === "server" && loadingEvents ? "搜索中" : "搜索"}
+                          {streamSearchBusy ? "搜索中" : "搜索"}
                         </Button>
                         <ActionIcon title="取消检索" aria-label="取消检索" variant="subtle" onClick={cancelEvents}
                           disabled={!loadingEvents} style={{ visibility: loadingEvents ? "visible" : "hidden" }}>
@@ -1010,7 +1009,7 @@ export function App() {
                             radius="sm"
                             color="gray"
                             onClick={clearStreamSearch}
-                            disabled={dataSource === "server" && loadingEvents}
+                            disabled={streamSearchBusy}
                           >
                             清除
                           </Button>
@@ -1120,7 +1119,7 @@ export function App() {
                       hasMore={Boolean(currentStream.page?.hasMore) && dataSource === "server"}
                       loading={loadingEvents}
                       generatedAt={currentStream.generatedAt}
-                      searchQuery={deferredQuery}
+                      searchQuery={submittedStreamQuery}
                       viewMode={streamView}
                     />
                   </Suspense>

@@ -5,18 +5,25 @@ test("pending search retains a readable label, stable controls and a bounded loa
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   await page.route("**/api/events?**", async (route) => {
-    if (new URL(route.request().url()).searchParams.get("q") === "状态检查") await gate;
+    await gate;
     await route.continue();
   });
   await page.goto("/?tab=stream");
   const search = page.getByRole("button", { name: "搜索", exact: true });
   const input = page.getByRole("textbox", { name: "搜索", exact: true });
-  await expect(search).toBeEnabled();
+  const pending = page.getByRole("button", { name: "搜索中", exact: true });
+  await expect(pending).toBeDisabled();
   await input.fill("状态检查");
+  await expect(search).toBeEnabled();
   const before = await search.boundingBox();
   const inputBefore = await input.boundingBox();
-  await search.click();
-  const pending = page.getByRole("button", { name: "搜索中", exact: true });
+  await Promise.all([
+    page.waitForRequest((req) => {
+      const url = new URL(req.url());
+      return url.pathname === "/api/events" && url.searchParams.get("q") === "状态检查";
+    }),
+    search.click(),
+  ]);
   await expect(pending).toHaveAttribute("aria-busy", "true");
   await expect(pending).toBeDisabled();
   await expect(page.getByRole("button", { name: "取消检索" })).toBeVisible();

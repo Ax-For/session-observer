@@ -26,7 +26,6 @@ export function useStreamData({
   tokenThreshold,
   selectedSessionId,
   streamFilters,
-  query,
   notify,
 }) {
   const eventRequestId = useRef(0);
@@ -38,7 +37,8 @@ export function useStreamData({
   const [searchProgress, setSearchProgress] = useState(null);
   const completedKey = useRef("");
   const sourceRevision = useRef(0);
-  const queryKey = JSON.stringify([mode, quickFilter, tokenThreshold, selectedSessionId, streamFilters, query]);
+  const query = streamFilters.query || "";
+  const queryKey = JSON.stringify([mode, quickFilter, tokenThreshold, selectedSessionId, streamFilters]);
 
   const loadEvents = useCallback(async ({ append = false, refresh = false, sessionIdOverride } = {}) => {
     if (dataSource !== "server") return null;

@@ -9,7 +9,7 @@ test("returning to keyword results preserves pages and dirty hints do not trigge
   const notify = vi.fn();
   const filters = { order: "desc", model: "", type: "", platform: "", start: "", end: "", query: "keyword" };
   const { result, rerender } = renderHook(({ enabled }) => useStreamData({ enabled, dataSource: "server", mode: "observe", quickFilter: "all",
-    tokenThreshold: 20000, selectedSessionId: "", query: "keyword", streamFilters: filters, notify }), { initialProps: { enabled: true } });
+    tokenThreshold: 20000, selectedSessionId: "", streamFilters: filters, notify }), { initialProps: { enabled: true } });
   await waitFor(() => expect(result.current.streamPayload.events).toHaveLength(1));
   act(() => result.current.markSourceChanged());
   expect(result.current.sourceChanged).toBe(true);
